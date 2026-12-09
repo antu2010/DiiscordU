@@ -1,270 +1,336 @@
-# DiiscordU
+# DiiscordU - A Discord client for the Nintendo Wii U
 
-A Discord client for the Nintendo Wii U.
+> **DiiscordU beta v0.7.0** DiiscordU is currently in beta, a build will be released once i confirm all the listed features work. you can still build the current code
+>
+> **Use a throw-away account.** Signing in with a user token / email is what third-party clients like this do, and it may go against Discord's Terms of Service. Accounts can get flagged. Do not use one you care about.
+>
+> DiiscordU is an unofficial project. It is not made by, affiliated with, or endorsed by Discord.
 
-* **GamePad** is a desktop-style Discord: server rail, channel list (voice channels show who is in them), the chat with quick replies and the composer, your voice panel and your own panel at the bottom left. Calls and message banners appear on it.
-* **TV** has three modes: the open channel's **messages**, the **call** (everybody as cards, the speaker lit, cameras playing inside their cards) and the **stream** stage (somebody's shared screen). The - button, or the TV chip in the chat header, switches; the TV also follows the call and the stream by itself.
-* Dear ImGui on GX2, drawn in Material 3 Expressive (palette, cookie shapes, springs and the focus pill come from Ufin).
-* Its own TLS 1.2 (Mbed TLS, vendored) and DNS, its own HTTPS and WebSocket clients: nothing from the console's system TLS.
+A Discord client for the Nintendo Wii U, because why not XD.
 
-> **Use a throw-away account.** Signing in with a user token / email is what third-party clients like this do, and it is
-> against Discord's Terms of Service. Accounts can get flagged. Do not use one you care about.
+DiiscordU has a desktop-style interface on the GamePad and a separate interface on the TV. You can browse servers, DMs and group chats, send messages and pictures, join calls, watch other people's cameras and Go Live streams, and even send the GamePad camera in a call.
 
-## Build (WSL2, the same environment as Ufin)
+The GamePad is the main interface: server rail, channel list, chat, voice panel and your own account panel. The TV can show the current chat, the call with everybody as cards, or a full-screen Go Live stream. It follows calls and streams automatically, but you can also switch views with **-** or the TV button in the chat header.
 
-```
-sudo dkp-pacman -S wiiu-dev ppc-zlib wiiu-sdl2   # wut, wuhbtool, zlib, SDL2 (call audio)
-export DEVKITPRO=/opt/devkitpro DEVKITPPC=/opt/devkitpro/devkitPPC
-mkdir build && cd build
-cmake ..          # the toolchain file is set inside CMakeLists.txt, like Ufin's
-make -j4          # Release (-O2) by default: -DCMAKE_BUILD_TYPE=Debug for an unoptimised build
-../tools/check_wiiu_build.sh   # no thread_local anywhere (the RPX format cannot hold it)
-```
 
-You get `diiscordu.rpx` and, if `wuhbtool` is found, `diiscordu.wuhb` (Aroma menu).
-The first build is where I most expect small compile errors: **the Wii U half (`main.cpp`, `ui/gfx.cpp`,
-`util/thread.h`, `platform/*`) was written from Ufin's working code but could not be compiled in the sandbox I wrote it in.**
-Paste me the first errors and I will fix them.
+## Current status
 
-## First run
+### Tested and working
 
-1. Start the app. With nothing saved you land on the sign-in screen.
-2. **QR code** (recommended, and the way around Discord's captcha): a QR code appears on both screens. On your phone:
-   Discord, Settings, *Scan QR Code*, scan it, confirm. A code that nobody scans is renewed by itself. Discord's QR login
-   needs an RSA key; the app ships with one (generating a 2048-bit key on the console was the step that crashed it, and the key
-   only protects exchanges inside Discord's own TLS connection, see `tools/make_qr_key.py`). To use a key of your own, put a
-   PKCS#1 DER private key at `sd:/wiiu/apps/DiiscordU/qr_key.der`.
-3. **Token**: opens the Wii U keyboard. Or drop a file called `token.txt` into `sd:/wiiu/apps/DiiscordU/` before
-   starting: it is picked up and deleted (the same trick as TriCord).
-4. **Email and password**: also asks for the 6-digit code if the account has an authenticator app. Discord often answers
-   with a captcha for this method, which a console cannot show: DiiscordU then tells you to use the QR code instead.
-5. The account is saved to `sd:/wiiu/apps/DiiscordU/accounts.json` and used automatically next time.
+* ✅ Discord login: QR code, token, email + password, and authenticator-app TOTP
+* ✅ Multiple saved accounts and account switching
+* ✅ Discord REST API and Gateway connection
+* ✅ Server, channel, DM and group DM browsing
+* ✅ Sending, editing and deleting messages, replies and reactions
+* ✅ Image attachments, embeds, screenshots and GamePad camera photos
+* ✅ Unread indicators, mention counters, notifications and read acknowledgements
+* ✅ DM calls and server voice-channel calls
+* ✅ Wii U microphone and speaker audio, mute / deafen, per-person volume and echo cancellation
+* ✅ Camera receiving and Go Live stream receiving
+* ✅ Sending the Wii U GamePad camera in calls (requires the optional x264 build)
+* ✅ Wii U H.264 hardware decoding
+* ✅ Call and stream audio, including Go Live audio mixed into the call output
+* ✅ Dark, OLED black and Light themes, accent gradients, custom colours, backgrounds and glass panels
+* ✅ GamePad and TV interfaces, touch controls and controller navigation
 
-## Controls
+### Not implemented yet
 
-| | |
+* ❌ Sending a Go Live desktop / screen share. The GamePad camera is supported, but capturing the Wii U screen and broadcasting it as a Go Live stream is a different feature.
+* ❌ Full thread and forum-channel navigation
+* ❌ Rich Discord Markdown formatting in messages
+* ❌ Full sticker rendering (some sticker information can be shown, but stickers are not rendered as normal image messages)
+* ❌ SMS-based MFA
+* ❌ Completing Discord CAPTCHA challenges in the console UI. QR login or a token is the alternative when email/password login gets blocked by a CAPTCHA.
+
+There may still be bugs, especially with different networks, accounts and call setups. Bug reports and testing feedback are very welcome.
+
+## Screens and controls
+
+### GamePad
+
+The GamePad uses a desktop-like Discord layout:
+
+* Server rail on the left.
+* Channel and DM list beside it. Voice channels show who is currently in them.
+* Chat with message history, quick replies, reactions and the message composer.
+* Voice panel with call controls and participants.
+* Your profile and account controls at the bottom of the sidebar.
+
+Everything is touch-enabled. Tap a message to select it, double-tap for a quick ❤️, long-press for its action sheet, swipe right to reply, and drag the message list to scroll.
+
+### TV
+
+The TV has three views:
+
+* **Messages:** the currently open channel.
+* **Call:** everybody in the call as cards, with the current speaker highlighted and cameras playing in their cards.
+* **Stream:** a stage for the selected Go Live stream.
+
+Press **-** or use the TV button in the chat header to switch views. The TV also follows the call and the stream automatically.
+
+### Main controls
+
+| Button | Action |
 |---|---|
-| D-pad / left stick | up / down move inside the focused column; left / right move between the server rail, the channel list and the messages |
-| A | rail: into the channels; channel list: open a text channel, **join** a voice channel; messages: with a message selected, its action sheet (reply, react, edit, delete, view picture) |
-| B | back one column, or close whatever is open (an overlay, a reply/edit in progress, Settings) |
-| X | type a message (Wii U keyboard); replying or editing changes what it sends |
-| Y | during a call: the **volume mixer** (volume and mute for each person, only for you) |
-| R (in the channel lists) | during a call: the **call on the GamePad** (see below; its **Watch** button opens the panel where you choose whose camera and which stream the TV shows). Outside a call: **jump to the first unread** channel of this server and its first unread message |
-| L (lists, or messages with nothing selected) | **mark as read**: the open server (or all your DMs on Home) |
-| R (messages with nothing selected) | **jump to the first unread message** of the open channel |
-| L / R | with a message selected: quick ❤️ reaction / emoji picker |
-| right stick, ZL / ZR | scroll messages (a page) |
-| - | switch the TV between messages, the call and the stream stage |
-| + | Settings |
-| L + R together | answer a ringing call, hang up, or call the open DM |
-| touch | everything on screen: servers, channels, the quick-reply chips, the voice panel (hang up, Go Live, mixer), mic / headphones / settings in your panel, the banners. In the chat: tap a message (select), a picture (open it), a reaction (toggle it); double-tap for a quick ❤️; long-press for the action sheet; swipe a message right to reply; drag to scroll |
+| D-pad / left stick | Move inside the focused column; Left / Right switch between server rail, channel list and messages |
+| A | Open a server/channel; join a voice channel; open the selected message's action sheet |
+| B | Back one column or close an overlay, reply/edit box or Settings |
+| X | Type a message using the Wii U keyboard |
+| Y | During a call, open the per-person volume mixer; outside a call, open the profile fly-out |
+| R (channel lists) | During a call, open the call on the GamePad; otherwise jump to the first unread channel |
+| R (messages, nothing selected) | Jump to the first unread message |
+| L | Mark the open server, or all DMs from Home, as read |
+| L / R (message selected) | Quick ❤️ reaction / open the emoji picker |
+| Right stick / ZL / ZR | Scroll messages by a page |
+| - | Switch the TV between messages, call and stream |
+| + | Open Settings |
+| L + R together | Answer a ringing call, hang up, or call the open DM |
+| Touch | Select servers/channels/messages, open pictures, use reactions, operate the voice panel and interact with overlays |
 
-Reaching the top of the loaded messages loads older ones automatically. Typing indicators and small unread dots (on channels, DMs and server icons) reflect what the server reports; DiiscordU can only signal "is typing" once when the keyboard opens, since it has no way to see individual keystrokes.
+During a call, the expanded call view on the GamePad shows everybody as cards. Tap a person or stream to focus on them; they fill the screen and the others move into a strip. Tap the big picture or press **B** to return to everybody. **X** mutes, **L** deafens, **Y** opens the mixer, and **R** opens the Watch panel.
 
-### Unread badges, mentions, jump to unread
+## Signing in and accounts
 
-Server icons show a red **mention counter** when somebody pinged you there (a mention, @everyone / @here, or any DM message) and a small white mark when there is only unread chatter; Home counts your unread DMs. In the channel list an unread channel is bold with an accent tick, a channel with pings carries a red pill with the number, and muted channels (or channels in a muted category or server, taken from your Discord notification settings) stay quiet unless they ping you. Opening a channel puts a red **NEW** line above the first message you had not read, and a *Jump to first unread* pill appears when that line is off screen (tap it, or press R). L marks the whole server read. Reading is also told to Discord, so the badges clear on your other devices; **Settings > Notifications > Mark as read on Discord** turns that off (the badges then only clear on the console).
+DiiscordU supports a few ways to sign in:
 
-### The call on the GamePad
+* **QR code:** scan the QR code with Discord's mobile app and approve the login. This is the recommended method and also avoids most of the CAPTCHA problems with email/password login.
+* **Token:** enter a token using the Wii U keyboard, or put a `token.txt` file in the app folder before starting. The file is imported and deleted.
+* **Email + password:** enter your credentials. If the account uses an authenticator app, DiiscordU also asks for the TOTP code.
 
-During a call, the expand button in the voice panel (or R in the channel lists) shows the same people-as-cards view the TV has, full screen on the GamePad, with mic, headphones, camera, mixer and hang-up under it. **Tap a person or a stream to focus on them**, like Discord's spotlight: they fill the screen and the others become a strip you can tap to switch (or D-pad + A); tap the big picture, or press B, to go back to everybody. Focusing a camera starts watching it and focusing a stream connects to it; both stop again when you leave them (unless you had chosen them in Watch). X mutes, L deafens, Y opens the mixer, R the Watch panel, B closes the view (the call goes on).
+The QR login uses an RSA key shipped with the app. You can use your own PKCS#1 DER private key by putting `qr_key.der` in the app folder.
 
-### Appearance (Settings > Appearance)
+Multiple accounts are supported. Open **Settings → My Account** to switch accounts, add another one or log out of the active account. Your accounts are saved between launches.
 
-* **Theme**: Dark, **OLED black** (true black for the screen and the rail) or **Light**. All of the rest works in each of them.
-* **Accent gradient**: ten presets (Blurple, Aurora, Sunset, Ocean, Neon, Sakura, Ember, Forest, Lavender, Midnight), or pick your own **accent colour** and **gradient end colour** with the colour picker (hue / saturation / brightness sliders, quick colours, or type a `#RRGGBB`). *Use the gradient* off gives a flat accent. The gradient shows on the selected server, the header lines, the send button, switches and sliders, the *Jump to first unread* pill and more.
-* **Background picture**: put png / jpg / bmp files in `sd:/wiiu/apps/DiiscordU/backgrounds/` and choose one (left / right). *Picture opacity* sets how strongly it shows; *Panel opacity* how solid the rail, sidebar and chat stay over it. **Glass panels** turns the three columns into rounded, translucent cards with a thin light edge floating over the picture (inspired by the Clear Vision look on desktop Discord; the console has no blur, so it is transparency and gradients).
-* **Interface colours**: background, server rail, channel sidebar, chat area, cards and fields, text, secondary text, online green and danger red can each be changed (or put back to the default). Everything is saved in `settings.json` and applies at once.
+Tokens are encrypted by default and stored separately from the normal Wii U homebrew folder. The encryption key is tied to the console's OTP using `libmocha`. If the OTP cannot be read, the token stays in memory for that session unless you explicitly enable plaintext storage in Settings. Plaintext storage is there as an opt-in fallback, not the default.
 
-### Pictures, reactions and the emoji picker
+## Messages, servers and DMs
 
-Tap, or press A with a message selected, to open its action sheet: **Reply**, **Add a reaction**, **View picture** (if it has one), and, for your own messages, **Edit** and **Delete** (with a confirmation step). The emoji picker has a *Recent* tab, the usual categories, and the current server's own emoji when applicable. Unicode emoji are pictures fetched from a [Twemoji](https://github.com/jdecked/twemoji) mirror (there is no colour-emoji font for the console); custom server emoji come straight from Discord's CDN. Tapping a picture — an attachment, an embed's image, or a GIF — opens it full-screen, with ZL/ZR to zoom and L/R (or a swipe) to move between every picture in the channel.
+* Browse servers, channels, DMs and group DMs.
+* Load message history and automatically fetch older messages when you reach the top of the list.
+* Send messages and replies, edit and delete your own messages.
+* Add and remove reactions. The picker has Recent, emoji categories and the current server's custom emoji.
+* View image attachments and image embeds full-screen. **ZL / ZR** zoom, while **L / R** or a swipe moves between pictures in the channel.
+* View embed cards with their provider, title, description and image where available.
+* See typing indicators, user mentions, role mentions and channel mentions.
 
-## Files DiiscordU uses on the SD card (`sd:/wiiu/apps/DiiscordU/`)
+Discord Markdown is not rendered as rich text yet. Markdown links are simplified to their visible text / URL, and custom server emoji typed inside a message appear as `:name:`. The emoji picker and reaction UI can still show custom emoji as images. GIFs are shown as image previews; animated playback is not supported by the image viewer.
 
-| file | what it does |
-|---|---|
-| `accounts.json` | saved sign-ins (plain text, see the gaps list) |
-| `backgrounds/` | pictures you can use as the background (Settings > Appearance) |
-| `token.txt` | drop a token in here, it is imported and deleted |
-| `diiscordu-log.txt` | the log (on by default; **Settings > Advanced > SD log** or a `nolog` file turns it off) |
-| `ringtone.wav` / `ringtone.mp3` | optional: the incoming-call ringtone (WAV or MP3, up to 20 s, loops). Without it a built-in melody is used |
-| `notification.wav` / `notification.mp3` | optional: the message "ding" (up to 8 s). Without it a built-in ding is used |
-| `nolog` | empty file: no SD log |
-| `cjk` | empty file: also load the console's Chinese and Korean fonts (off by default, see below) |
-| `dns_system` | written by the app: this network drops public DNS, so the console's own resolver goes first |
-| `qr_key.der` | optional: your own RSA key for QR sign-in instead of the built-in one |
+## Unread messages and notifications
 
-## Pictures and text
+Server icons show unread activity and mention counters. Channel rows show unread state and mention counts, and muted servers/channels follow the notification settings received from Discord.
 
-* **Avatars and server icons** are real pictures (Discord's PNGs at the size they are drawn; users without one get Discord's default
-  avatar). Until a picture arrives the coloured initial is shown.
-* **Attachments** that are images are shown inline (scaled to fit); **embeds** are drawn as cards (colour bar, provider, title,
-  description, fields, thumbnail or picture, footer), and a GIF or image link is shown as the picture alone (GIFs show their first
-  frame with a "GIF" badge, they do not animate). A picture that cannot load shows a placeholder with its file name.
-* Only what is on screen is downloaded, newest first, over **one kept-alive connection** (one TLS handshake, not one per picture),
-  decoded on a worker thread, and kept in a capped cache (160 pictures / 24 MB; the oldest unused go first).
-* **Characters**: the console's own font first, then an embedded symbols font (accents, Greek, Cyrillic, arrows, stars, hearts,
-  dingbats), then (only if you create the `cjk` file) the console's Chinese / Korean shared fonts. Colour emoji are not in any of those, so **emoji are drawn as pictures** (Twemoji, fetched like avatars) wherever they appear: messages, names, reactions, the picker, embeds; the slot stays empty for a moment until the picture has arrived.
+Opening a channel puts a **NEW** line above the first message you had not read. Press **R** or tap the jump button to go there. **L** marks the open server (or all DMs from Home) as read.
 
-## When something does not work: the log
+When **Settings → Notifications → Mark as read on Discord** is enabled, DiiscordU also sends read acknowledgements to Discord, so the badges can clear on your other devices. Turn it off to keep read-state changes local to the Wii U.
 
-DiiscordU writes a log to `sd:/wiiu/apps/DiiscordU/diiscordu-log.txt` (on by default for now; **Settings > Advanced > SD log** switches it
-off, which creates an empty `nolog` file next to it). Every line has the seconds since start, so a hang shows up as the
-stage that took forever. It records the console clock first (a wrong date is the classic reason TLS fails), then every
-stage: DNS lookup and the address it gave, TCP connect, the TLS handshake (with the exact error when it fails), each HTTPS
-request with status and time, the websocket upgrade, gateway state changes, sign-in steps, the QR steps, and every error
-the app shows you. Send me that file when something misbehaves on the console.
-
-Lines worth knowing when the console freezes (the log flushes every line, so the last one is the answer):
-
-* `gfx tick N: ...` before and after every GX2 call for the first 8 frames: the last one names the call that never returned.
-* `ImGui ASSERT FAILED: ...` or `gx2 backend: ...`: ImGui or the GX2 backend caught a problem (a missing texture, a failed
-  allocation) that would otherwise have been a silent GPU hang. The console build keeps these checks on even though it is optimised.
-* `alive: main loop` / `alive: gateway thread`: still running (so a stopped log with these still coming is not a freeze).
-* `dns:`, `tcp:`, `tls:`, `http:`, `image: fetching`: each is written *before* the step, so a stall shows what it was waiting for.
-
-## Tests (run on a PC, no console needed)
-
-```
-bash tests/host/run_tests.sh                 # ~3,600 checks
-DCU_UI_PREVIEW=/tmp/shots bash tests/host/run_tests.sh   # also writes every screen as a .ppm image
-```
-
-They cover the gateway state machine, WebSocket framing (RFC 6455 vectors), HTTP parsing, the Discord models and state,
-the QR encoder (every code decoded back with OpenCV, versions 1-10, both levels), the RSA used by QR login (checked against
-Python's `cryptography`: our hand-written key encodings are accepted and OAEP interoperates),
-the account store, the M3E maths, the screens (rendered through ImGui and a software rasteriser, with navigation and
-touch), and, if `openssl` and `python3` exist, **full round trips over real TLS 1.2** against a throw-away server that
-speaks HTTPS, a Discord-style zlib-stream gateway and a fake QR-login service (sign-in with 2FA, QR sign-in from key
-generation to a working session, a 1,500-guild READY, messages, sending with a rate limit, the whole `App` with its threads). What they cannot cover: anything that needs a console or Discord itself.
-
-## Discord presence: the console icon
-
-DiiscordU shows up on your Discord profile the way an Xbox or a PlayStation does: **just the little console icon next to your
-status**, no "Playing ..." line. Discord draws that icon for a session that identifies itself as an "embedded" client, so
-DiiscordU sends `browser: "Discord Embedded"` with `os` / `device` set to `Xbox` in IDENTIFY (nothing is sent as an activity).
-Discord has no Nintendo value, so you borrow Xbox's or PlayStation's icon: put `"console": "playstation"` in
-`sd:/wiiu/apps/DiiscordU/settings.json` for the PlayStation one (default `"xbox"`). **Settings > My Account > console icon** turns it off; the
-icon is part of the connection handshake, so flipping it connects again. (`presence_app_id` from older versions is ignored.)
-This is not a documented feature: it relies on how Discord's own console apps identify themselves, so it can stop working.
+A GamePad banner can appear for DMs, mentions and replies in channels that are not currently open. Incoming calls have their own accept/decline banner and ringtone. Notification sounds, ringtone volume and banner behaviour can be changed in Settings. Do Not Disturb silences notification sounds and incoming-call ringtones on the console.
 
 ## Voice calls
 
-DM, group and server voice calls, voice only. **While a call runs, the TV shows the call** (who is in it, who is speaking, the timer,
-whether the end-to-end encryption is up) **and the GamePad keeps the Discord screen with a "Voice Connected" panel** under the channel
-list: hang up, Go Live (not possible on the console yet: the button says so), and the volume mixer.
+Calls work in DMs and server voice channels. You can answer incoming calls from the GamePad banner, mute your microphone, deafen the call, hang up, and open the call view on either screen.
 
-* Start a call: open a DM and touch **Call** in its header, or press **L + R** together. Join a server's voice channel by selecting it
-  in the channel list (voice channels list who is in them). L + R also answers a ringing call and hangs up the current one.
-* Someone calls you: a banner with **A Accept / B Decline** appears on the GamePad and the ringtone plays.
-* A message that is for you (a DM, a mention or a reply, in a channel you are not looking at) shows a banner with **A Open / B Dismiss**
-  and plays the notification sound. **Settings > Notifications** turns each of these off and sets the sound volume.
-* The mixer (Y, or the button in the voice panel) sets the volume of each person from 0 to 200 % and can mute them for you. It is
-  remembered per person. **Settings > Voice & Video** has the microphone level, the output level and echo cancellation.
-* **Video.** Cameras and Go Live streams are received (never sent: the console has no camera or encoder for it). The TV plays a camera inside
-  that person's card and a stream on the stage; the GamePad's **Watch** panel (the TV button in the voice panel, or R) lists who has a
-  camera on and who is streaming. Tap a person to watch their camera (up to three at once), tap a stream to watch it (one at a time: the
-  console decodes H.264 in hardware and has one decoder to spare per picture). Pictures are shrunk by a whole factor to at most 640
-  wide before they are drawn (the CPU converts them). **Settings > Voice & Video > Show video in calls** turns all of it off.
-  **How it works:** a camera comes over the call's own connection (voice opcode 12 says who has one, opcode 15 asks for it). A stream
-  needs a second voice connection to the stream's own server (gateway opcode 20, then STREAM_CREATE and STREAM_SERVER_UPDATE tell
-  where), which `VoiceClient` runs in a receive-only "stream mode". The video is H.264 in RTP, rebuilt into whole frames, decrypted
-  (DAVE), decoded by the console's `h264.rpl` the way Ufin does it, and shown through a texture that is updated every frame.
-  Lost packets are asked for again (RTCP NACK) and come back as RTX retransmissions; a frame that cannot be completed in 300 ms is
-  given up on and a keyframe is requested. Frame rebuilding and DAVE decryption run on each camera's own thread, not on the thread that
-  reads the UDP socket, and the socket asks for a 256 KB receive buffer: video arrives in bursts and the Wii U's Wi-Fi is the weak link.
-  **Not verified against a real Discord server or on a console**: the stream connection (its ids and DAVE group) follows what is known
-  of the protocol and may need a log from a real stream to get right, and the decoder is Ufin's working sequence but untried here.
-  Both write `[Video]` / `[Stream]` lines to the log. Everything around them (frame rebuilding from real x264 streams, loss and
-  reordering, the YUV conversion against ffmpeg, DAVE video frames, the messages) is tested.
-* Server voice channels are new and have not been tried against a real server yet; DM calls have.
+The call UI shows participants, speaking state, call duration, connection information and encryption state. The volume mixer lets you set each person's volume from **0–200%** or mute them locally; these preferences are saved. Microphone and output gain, along with echo cancellation, can be changed in **Settings → Voice & Video**.
 
-How it is built (all in `src/voice/`):
+The voice system includes its own Discord voice-gateway client, UDP media transport, RTP handling, Opus encoding/decoding, a jitter buffer, sample-rate conversion, audio mixing, DAVE end-to-end encryption and echo cancellation.
 
-| Part | What it does |
+## Cameras and Go Live
+
+There are two separate video directions in DiiscordU.
+
+### Receiving cameras and Go Live
+
+* Watch up to **three cameras** at once.
+* Watch **one Go Live stream** at a time.
+* Pick people or streams from the GamePad's **Watch** panel.
+* The TV can show the selected cameras in the call view or put a Go Live stream on the stream stage.
+* Go Live uses a separate receive-only voice connection.
+* Stream audio is mixed into the call output while you are in a call. Deafen silences it.
+
+H.264 video arrives as RTP packets. DiiscordU reconstructs frames, handles packet reordering and loss, uses RTCP NACK/RTX for retransmissions, requests keyframes when needed, decrypts the media through DAVE and passes the frames to the Wii U's `h264.rpl` decoder. The decoded frames are converted for GX2 and displayed in the call UI or stream stage.
+
+### Sending the GamePad camera
+
+The GamePad camera can also be sent to other people in a call. The pipeline captures the DRC camera, scales the image, encodes H.264 with x264, applies DAVE encryption and packetizes the result as RTP. It also handles retransmission and keyframe feedback.
+
+This feature needs the optional x264 Wii U build. CMake looks for `x264` under `$DEVKITPRO/portlibs/ppc`. Without it, the rest of DiiscordU still builds, but the camera-send control is not offered.
+
+**Go Live screen sharing is not implemented yet.** Sending the GamePad camera is not the same as capturing and broadcasting the Wii U screen.
+
+## Pictures and attachments
+
+Press **+** beside the message box to open the attachment menu:
+
+* **Screenshot:** choose a JPEG or PNG from `sd:/wiiu/screenshots/` (normally created by an Aroma screenshot plugin; maximum upload size is 8 MB).
+* **Camera photo:** take a picture with the GamePad camera.
+* **Caption / reply:** add a caption, or send the picture as a reply when a reply is already open.
+
+Both options show a preview before sending. **A** sends it, **X** adds a caption, and **Y** retakes a camera photo. A camera photo is kept temporarily and removed when sent or cancelled.
+
+## Appearance and settings
+
+Open **Settings → Appearance**:
+
+* **Dark**, **OLED black** and **Light** themes.
+* Ten accent presets: Blurple, Aurora, Sunset, Ocean, Neon, Sakura, Ember, Forest, Lavender and Midnight.
+* Custom accent and gradient-end colours.
+* Optional accent gradients on the selected server, headers, buttons, switches, sliders and unread controls.
+* Custom colours for the background, server rail, channel sidebar, chat, cards, fields, text, online state and danger state.
+* Background pictures loaded from `sd:/wiiu/apps/DiiscordU/backgrounds/`.
+* Picture and panel opacity controls.
+* Optional rounded, translucent glass panels. The Wii U does not do desktop-style blur here; the effect is made with transparency, colour and gradients.
+
+### Profile and status
+
+The profile fly-out lets you set **Online**, **Invisible** or **Do Not Disturb**, and add or clear a custom status line. The selected status is remembered and sent on the next connection.
+
+DiiscordU can also identify itself using an Xbox- or PlayStation-style console presence icon, without a "Playing ..." activity line. This uses undocumented Discord client-identification behaviour, not an official Nintendo presence type, so it could stop working if Discord changes it. You can disable it in **Settings → My Account**.
+
+## Files on the SD card
+
+DiiscordU keeps normal app data and authentication data in separate folders.
+
+### App data — `sd:/wiiu/apps/DiiscordU/`
+
+| File / folder | What it does |
 |---|---|
-| `voice_client.*` | the call: voice WebSocket, UDP, heartbeats, DAVE messages; two threads (control, media) |
-| `engine.*` | the audio engine: mic to Opus frames, received frames to mixed stereo PCM. No sockets, no threads |
-| `rtp.*`, `voice_proto.*` | Discord's wire formats (AES-256-GCM RTP, IP discovery, the JSON opcodes), pure functions |
-| `dave_session.*`, `src/vendor/{libdave,mlspp}` | end-to-end encryption (DAVE/MLS), required by Discord for all calls since March 2026 |
-| `jitter.h`, `rate_converter.*`, `ring.h`, `echo_canceller.*` | per-speaker reordering buffer, sample-rate conversion, lock-free rings, WebRTC's AECM |
-| `platform/audio_wiiu.cpp` | the GamePad microphone (`mic.rpl`) and the speakers (SDL2 audio on AX), as in Ufin |
-| `video.*`, `platform/video_wiiu.cpp` | video: H.264 over RTP (RFC 6184) rebuilt into frames with loss / reorder handling, SPS parsing, NV12 to RGBA, the `Receiver` with its decode thread; the Wii U decoder is `h264.rpl` driven as in Ufin's patched `h264_wiiu` |
-| `sfx.*`, `sfx_player.*`, `platform/sfx_wiiu.cpp` | the ringtone and the notification ding: WAV and MP3 decoders (minimp3, public domain), built-in fallback sounds, a mixer; outside a call they play on their own SDL device, during a call they are mixed into the call's speakers (`Engine::setExtraMix`) |
+| `settings.json` | Appearance, notifications, audio/video preferences and other settings |
+| `backgrounds/` | Pictures used by the background setting |
+| `token.txt` | Optional one-time token import; deleted after being read |
+| `qr_key.der` | Optional custom RSA private key for QR login |
+| `diiscordu-log.txt` | Debug log (enabled by default in this build) |
+| `nolog` | Empty file that disables SD logging at startup |
+| `cjk` | Empty file that enables the console's optional Chinese/Korean fonts |
+| `ringtone.wav` / `ringtone.mp3` | Optional incoming-call ringtone (up to 20 seconds) |
+| `notification.wav` / `notification.mp3` | Optional notification sound (up to 8 seconds) |
 
-**Memory.** The engine is one object allocated once for the life of the app; inside it are fixed arrays for the rings, the Opus
-encoder and 8 decoders (Opus runs on caller-supplied memory, so it never mallocs), the jitter buffers and every scratch buffer. Nothing
-on the audio path allocates, so a call of any length cannot leak or fragment. `tests/host/test_engine.cpp` runs five simulated minutes
-and checks that heap use does not move by a single byte. (The DAVE key exchange does allocate, but only when someone joins or leaves,
-and it frees what it takes.)
+### Authentication — `sd:/diiscordu/`
 
-**Audio format.** The mic is converted to 16 kHz mono, echo-cancelled and encoded with Opus at 16 kHz (wideband voice); Discord's RTP
-clock still counts 48 kHz, so every packet advances the timestamp by 960. Playback is decoded at 48 kHz and mixed to stereo. The mic's
-real sample rate is **measured at the start of a call** (1.2 s, logged as `[Audio] mic rate measured`), not assumed.
+| File | What it does |
+|---|---|
+| `auth.dat` | Default encrypted account/token store (AES-256-GCM, with a key derived using the console OTP) |
+| `auth.json` | Plaintext account store, only used when plaintext token storage is explicitly enabled |
 
-**Things that could not be checked off the console** (the first call will tell; the log says `[Audio] ...` / `[Voice] ...`):
-* `mic.rpl`'s `MICStatus` fields: whether `bufferPos` is where the unread data starts or where the hardware writes. If the first call
-  stutters or sounds old, flip `kBufferPosIsWriteHead` in `platform/audio_wiiu.cpp`.
-* The echo canceller only works when told roughly how long speaker output takes to reach the mic (`setDeviceLatencyMs`, currently a
-  guess of ~85 ms plus the live buffer). With a wrong value it does nothing (tested: right value 12.4 -> 0.6 on the mic meter, wrong value no change).
-* SDL2 audio next to the GX2 renderer (Ufin does the same), and the default thread stack sizes for Opus and MLS (512 / 768 KB are requested).
-* Whether a session identified as "console" (see the previous section) is allowed to start DM calls; if calls misbehave, turn the console icon off.
+The encrypted store is outside `sd:/wiiu/`, so casually copying or sharing the usual homebrew folder does not also copy your saved login. This does not protect tokens from other homebrew running on the same console. Do not share `auth.json` or `token.txt`.
 
-## Where things are
+## How networking works
 
+DiiscordU has its own networking stack rather than using the Wii U system TLS implementation:
+
+* DNS resolver, with a fallback to the console's resolver for networks that do not allow public DNS queries.
+* TCP and TLS 1.2 connections using Mbed TLS.
+* HTTPS and multipart image uploads.
+* WebSocket client and frame handling for the Discord Gateway.
+* Discord Gateway v10 with `zlib-stream` decompression, heartbeat, reconnect/resume handling and event dispatch.
+* Discord REST API v10 for account data, channels, message history, messages, reactions, presence and other operations.
+* A rate-limit manager that tracks buckets and global limits, handles HTTP 429 responses and waits before retrying requests.
+
+## Logging and troubleshooting
+
+Logging is enabled by default in this build and writes `diiscordu-log.txt` to the app folder. You can turn it off in Settings or create an empty `nolog` file in the app folder before launching.
+
+When something does not work, the log is usually the first place to look. It includes the network, Gateway, authentication and voice paths. Remove tokens, personal information and other private data before sharing a log publicly.
+
+## Development
+
+DiiscordU is built with devkitPro / WUT and CMake. The default build is Release (`-O2`).
+
+### Building
+
+1. Install devkitPro with the Wii U development packages. On Debian / Ubuntu / WSL2:
+
+   ```sh
+   sudo dkp-pacman -S wiiu-dev ppc-zlib wiiu-sdl2
+   ```
+
+2. Install [libmocha](https://github.com/wiiu-env/libmocha). DiiscordU uses `Mocha_ReadOTP()` to read the console OTP for token encryption. Build and install it following its repository instructions.
+
+3. Set the devkitPro environment variables (change the paths if needed):
+
+   ```sh
+   export DEVKITPRO=/opt/devkitpro
+   export DEVKITPPC="$DEVKITPRO/devkitPPC"
+   ```
+
+4. **Optional — GamePad camera sending:** build [Maschell/x264](https://github.com/Maschell/x264) using its Wii U build script (`wiiu.sh`) and install it under `$DEVKITPRO/portlibs/ppc`. The rest of the app does not need it.
+
+Then, from the repository root:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 4
+./tools/check_wiiu_build.sh
 ```
-src/main.cpp          start-up and the main loop
-src/app/              App: threads, sign-in flows, session, REST jobs; implements ui::Host
-src/discord/          gateway (state machine), api (REST), parse (JSON -> model), state (what we know), model
-src/net/              tcp, tls_conn (Mbed TLS), dns_client, http, ws_frame + ws_client, transport (interface)
-src/auth/             account file, token.txt import
-src/ui/               dsn (the M3E draw layer), app_ui (input + the message list), desktop_ui (the GamePad), tv_ui (the TV's three modes), settings_ui (Settings, the mixer), call_ui (the call on the GamePad), theme / theme_ui (the look and Settings > Appearance), gfx (GX2 + ImGui), m3e_core / theme_core (maths)
-src/platform/         input, keyboard (swkbd), gpu_image, log   (lifted from Ufin)
-src/util/             thread (OSCreateThread on the console, std::thread on a PC)
-tests/host/           everything above, runnable on a PC
+
+CMake produces `diiscordu.rpx`. If `wuhbtool` is installed (normally with `wiiu-dev`), it also creates `build/diiscordu.wuhb` for launching from the Aroma Wii U Menu. Use `-DCMAKE_BUILD_TYPE=Debug` for a debug build.
+
+`tools/check_wiiu_build.sh` checks the objects for thread-local-storage relocations, which the Wii U RPX format cannot hold.
+
+### Host tests
+
+The host tests can be run on a PC without a Wii U:
+
+```sh
+bash tests/host/run_tests.sh
 ```
 
-## Known gaps (honest list)
+To generate UI preview output where supported:
 
-* **QR login is not confirmed against the real service yet.** The first version was refused by Discord (close code 4002):
-  the nonce proof must be the decrypted nonce in base64url, not a hash of it (fixed, and the app now also checks that the
-  fingerprint Discord returns matches our key's). It has since only run against my fake of the service, which now follows
-  the behaviour seen in TriCord's working code. If the real service still refuses, the log shows the code and the stage.
-* **Host names**: on a real console the app learns which way of resolving names works on your network. The built-in public-DNS
-  client is the only one that works on Cemu, but many home networks drop those queries (each lookup then waited 6 s); the app
-  tries it once, switches to the console's own resolver, remembers that (`dns_system`), and caches answers for ten minutes.
-* **Not tried on a real console or against real Discord yet.** Things only that can tell: TLS to `discord.com`,
-  `gateway.discord.gg` and `cdn.discordapp.com` (Cloudflare certificate chains; the roots are Ufin's list, extend with
-  `tools/make_roots.py` if a handshake reports an unknown issuer), whether Discord accepts the identify / headers this sends,
-  memory use with a very large READY.
-* Tokens are stored encrypted (AES-256-GCM, key = SHA-256 of salt + the console OTP via libmocha) in `sd:/diiscordu/auth.dat`, outside `sd:/wiiu/`. This stops a shared/zipped SD card from leaking them, not other homebrew running on the same console. If the OTP cannot be read, the token stays in RAM for the session unless you opt in to plain text in Settings. Keep `sd:/otp.bin` off the SD card (a boot warning tells you if it is there). An old plain `accounts.json` is migrated and wiped.
-* REST calls go through a client-side rate-limit manager (per-bucket queue, global limit, strict 429 handling); long waits are reported as "try again in N s".
-* No markdown formatting. Custom server emoji typed inside message text still show as `:name:` (only reactions and the picker draw them as pictures).
-* Channel permissions are not computed: channels you cannot read may be listed (opening one shows "Missing Access").
-* Threads, forums and voice are not shown. SMS two-factor is not implemented (use QR or a token for those accounts).
-* A READY with many servers is parsed in one go (nlohmann/json): fine for a normal account, heavy for one in hundreds of servers.
+```sh
+DCU_UI_PREVIEW=/tmp/diiscordu-preview bash tests/host/run_tests.sh
+```
 
-## Credits and licences
+The tests cover the Gateway, network helpers, DNS, HTTP, WebSockets, authentication and crypto, token storage, Discord parsing/state, UI interaction, themes, images, voice, RTP, DAVE/video, sound effects and camera/video sending.
 
-* UI / networking foundation lifted from **Ufin** (the author's own Wii U Jellyfin client): GX2 + ImGui frame loop,
-  vendored Mbed TLS, DNS client, input, keyboard, texture upload, Material 3 Expressive maths.
-* **Dear ImGui** (MIT) with the GX2 backend, **Mbed TLS** (Apache-2.0), **nlohmann/json** (MIT, `src/vendor/nlohmann/LICENSE.MIT`), **stb** (public domain / MIT) are vendored in `src/vendor/`.
-* **TriCord** (the 3DS client) was the reference for *what* to build: feature set, login flows, how user-account
-  clients talk to Discord. TriCord is GPL-3.0 and **no TriCord code is copied here**: this is an independent implementation
-  from the protocol. If you ever copy code from it, DiiscordU becomes GPL-3.0 too.
-* **wut / devkitPro** for the toolchain and system libraries.
+The host tests are useful for the parts that do not need Wii U hardware. The actual console paths have also been tested on hardware; host tests alone are not a replacement for that.
 
-## Accounts and status
+### Source layout
 
-* **Settings > My Account** lists every saved account: A on one switches to it (no log-out needed), **Add account** opens the sign-in screen and adds the new login to the list (B there goes back to your account). Log Out removes only the active account.
-* **Profile fly-out:** tap your avatar/name at the bottom of the sidebar, or press **Y** outside a call. Choose **Online**, **Invisible** (connected, but others see you offline) or **Do Not Disturb** (red dot for others; this console plays no notification sound or ringtone), and set or clear a custom status line. Both are remembered and sent with the next connection.
+```text
+src/main.cpp          startup and main loop
+src/app/              app state, sign-in, jobs, settings and image cache
+src/auth/             QR login, RSA, token storage and account handling
+src/discord/          REST API, Gateway, parsing, state, presence and uploads
+src/net/              DNS, TCP, TLS, HTTP, WebSocket and UDP
+src/platform/          Wii U audio, camera, video, input, keyboard and GX2 helpers
+src/ui/               GamePad UI, TV UI, call UI, settings, themes and graphics
+src/voice/            voice connection, RTP, Opus, DAVE, audio engine and video
+src/util/             logging, image decoding, threading and shared helpers
+tests/host/            host-side tests
+```
 
-## Pictures and sound
+This project is developed with really heavy AI assistance (Claude, Gemini and ChatGPT Free tiers). Architecture, design, testing and development decisions are human, tho the majority of the code is generated by AI, I am not a programmer yet, and this was my way to make something no one else has yet.
 
-* **Send a picture:** the **+** next to the message box offers **Screenshot** (the newest JPEG/PNG files in `sd:/wiiu/screenshots`, where the Aroma screenshot plugin saves; set its output format to JPEG or PNG, up to 8 MB) or **Camera photo** (one picture from the GamePad camera, not available while your call camera is on). Both show a preview: **A** sends it (as a reply if one is open), **X** adds a caption, **Y** retakes a photo. A camera photo is kept on the SD card only until it is sent or cancelled.
-* **Do Not Disturb** shows a red dot to others and silences the notification sound and ringtone on this console.
-* The console's audio is taken (silently) when the app starts, so the Wii U menu's loading music stops right away instead of playing until the first sound.
+## Credits
 
-### Go Live sound
-While you are in a call and watching a Go Live stream, its audio is mixed into the call output (deafen silences it). It is not played when you are not in a call.
+Huge credit to the projects and people whose work made DiiscordU possible.
+
+* **[Ufin](https://github.com/antu2010/Ufin-A-Wii-U-Jellyfin-client)** — my Wii U Jellyfin client. DiiscordU reuses parts of my Ufin foundation: GX2 + Dear ImGui setup, input and keyboard handling, texture upload, Mbed TLS / DNS foundations, and parts of the Wii U H.264 decoder path. The Discord client, UI flows, voice system and DAVE / RTP integration are built for DiiscordU.
+* **[TriCord](https://github.com/2b-zipper/TriCord)** — the 3DS Discord client. It was a reference for Discord client behaviour, login flows and voice protocol work. I also adapted `dave_session.{h,cpp}` from TriCord; the namespace, logging and includes were changed, but the underlying logic is from TriCord. Some vendored libraries (Opus, WebRTC AECM, libdave and mlspp / HPKE) also came from TriCord's `library/` directory, under their respective upstream licences.
+* **[FFmpeg-wiiu](https://github.com/GaryOderNichts/FFmpeg-wiiu)** — a reference for the Wii U `h264.rpl` hardware decoder sequence. DiiscordU does not link FFmpeg-wiiu as a library.
+* **[Maschell/x264](https://github.com/Maschell/x264)** — optional Wii U x264 port used for sending the GamePad camera. Without it, camera sending is disabled but the rest of the app still builds.
+* **[Dear ImGui](https://github.com/ocornut/imgui)** and its GX2 backend — the UI framework and Wii U renderer.
+* **[Clear Vision](https://clearvision.github.io/)** — visual inspiration for the translucent floating panels. The Wii U version is my own implementation using transparency and gradients; it does not use Clear Vision code.
+* **Material 3 Expressive** — the colour, shape, focus and motion inspiration behind the UI. The drawing code is my own, with some foundations coming from Ufin.
+
+Other libraries used in the project include [Mbed TLS](https://github.com/Mbed-TLS/mbedtls), [nlohmann/json](https://github.com/nlohmann/json), [stb](https://github.com/nothings/stb), [Opus](https://opus-codec.org/), [WebRTC AECM](https://webrtc.org/), [libdave](https://github.com/discord/libdave), [mlspp](https://github.com/awslabs/mlspp), [minimp3](https://github.com/lieff/minimp3), [SDL2](https://www.libsdl.org/), [zlib](https://zlib.net/) and [Twemoji](https://github.com/jdecked/twemoji). devkitPro / WUT and [libmocha](https://github.com/wiiu-env/libmocha) are used for the Wii U build and system access.
+
+The full third-party list and licence information is in [`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md). In particular, the adapted TriCord DAVE session code is marked GPL-3.0 there. DiiscordU is licensed under the GNU General Public License v3.0 (see LICENSE).
+
+## Contributing
+
+Contributions and help are welcome!, as i'm not a full programmer yet, i can only maintain and do small features, this project was born as an idea, and it is what it is now thanks to our contributors!
+
+Bug reports, testing feedback, fixes and smaller improvements are all useful. If you don't own real hardware just let me know and i'll try to test as much as possible.
+
+For **large features, major changes, substantial refactors, or anything that would significantly change the project's architecture**, please contact me first at **[ufin.project@gmail.com](mailto:ufin.project@gmail.com)** so we can discuss it before implementation.
+
+When reporting bugs, useful information includes:
+
+* Whether it happened on a real Wii U or in a host test / Cemu
+* DiiscordU version or commit, if known
+* Which part was involved (login, chat, notifications, voice, camera or Go Live)
+* Discord client / server context if relevant, without sharing private account details
+* Steps to reproduce the issue
+* Relevant `diiscordu-log.txt` output (remove tokens and personal information first)
+
+DiiscordU is a student-built project, so responses and development may not always be immediate.

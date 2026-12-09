@@ -25,7 +25,10 @@ public:
     bool running() const { return running_; }
 
     // `stackBytes`: Mbed TLS's handshake plus zlib and nlohmann::json recursion fit comfortably in 256 KB.
-    bool start(Fn fn, void* arg, uint32_t stackBytes = 256 * 1024) {
+    // `priority`: Cafe OS priorities, lower = more urgent (the UI thread runs at 16; 20 is the default here). The call's media
+    // thread (UDP in, audio out) is more urgent than the UI so a slow frame cannot starve it; the video decoder is less urgent so a
+    // long decode cannot delay audio or the screen. Ignored on a PC.
+    bool start(Fn fn, void* arg, uint32_t stackBytes = 256 * 1024, int priority = 20) {
         if (running_) return false;
         fn_ = fn;
         arg_ = arg;
@@ -35,7 +38,7 @@ public:
         if (!stack_) stack_ = (uint8_t*)memalign(16, stackBytes);
         if (!thread_ || !stack_) return false;
         running_ = true;
-        if (!OSCreateThread(thread_, &Thread::entry, 0, (char*)this, stack_ + stackBytes, stackBytes, 20, OS_THREAD_ATTRIB_AFFINITY_ANY)) {
+        if (!OSCreateThread(thread_, &Thread::entry, 0, (char*)this, stack_ + stackBytes, stackBytes, priority, OS_THREAD_ATTRIB_AFFINITY_ANY)) {
             running_ = false;
             return false;
         }
@@ -43,6 +46,7 @@ public:
         started_ = true;
 #else
         (void)stackBytes;
+        (void)priority;
         running_ = true;
         thread_ = std::thread([this] { fn_(arg_); running_ = false; });
         started_ = true;

@@ -43,10 +43,17 @@ int main(int argc, char** argv) {
     CHECK(key.loadPrivateDer((const unsigned char*)derStr.data(), derStr.size(), err));
     CHECK_STR(key.publicKeyBase64(), slurp(dir + "/pub.b64")); // the reloaded key is the same key
     std::string plain;
+    CHECK(key.selfTest(err));
     CHECK(key.decryptBase64(slurp(dir + "/msg1.b64"), plain, err));
     CHECK_STR(plain, "42:0:abcdef:Test Alt");
     CHECK(key.decryptBase64(slurp(dir + "/msg2.b64"), plain, err));
     CHECK_STR(plain, "a-fairly-long-token.with.dots_and-dashes-0123456789abcdefghijklmnopqrstuvwxyz");
+    CHECK_STR(key.lastHash(), "sha256");
+    CHECK(key.decryptBase64(slurp(dir + "/msg4.b64"), plain, err));            // the SHA-1 fallback
+    CHECK_STR(plain, "sha1-flavoured");
+    CHECK_STR(key.lastHash(), "sha1");
+    CHECK(key.decryptBase64(slurp(dir + "/msg1.b64"), plain, err));            // ...and the key is back on SHA-256 afterwards
+    CHECK_STR(key.lastHash(), "sha256");
     CHECK(!key.decryptBase64(slurp(dir + "/msg1.b64").substr(4), plain, err)); // damaged input fails cleanly
     CHECK(!key.decryptBase64("AAAA", plain, err));
     CHECK(!key.decryptBase64(slurp(dir + "/wrongkey.b64"), plain, err));        // encrypted to somebody else's key

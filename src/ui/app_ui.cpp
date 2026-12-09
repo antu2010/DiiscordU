@@ -7,6 +7,7 @@
 
 #include "../platform/input_map.h"
 #include "dsn.h"
+#include "markdown.h"
 #include "layout.h"
 #include "../auth/qr_code.h"
 #include "../discord/cdn.h"
@@ -52,6 +53,8 @@ Fit fitInto(float w, float h, float maxW, float maxH) {
 }
 
 const float kImgMaxW = 520.0f, kImgMaxH = 300.0f;    // attachment pictures
+const int kViewerMaxPx = 1024;                       // what the viewer asks for: the picture cache keeps 1024 px as it is, anything bigger is halved
+const float kViewerZoomTap = 2.5f;
 const float kEmbedMaxW = 560.0f, kEmbedPad = 16.0f, kThumb = 84.0f;
 
 struct EmbedBox {
@@ -90,7 +93,7 @@ EmbedBox measureEmbed(const discord::Embed& e, float maxWidth) {
     if (!e.authorName.empty()) { b.authorH = lineHeight(D::S) + 6.0f; h += b.authorH; }
     if (!e.title.empty()) { b.titleH = D::wrappedHeight(D::M, e.title, b.textW) + 6.0f; h += b.titleH; }
     if (!e.description.empty()) {
-        b.descH = std::min(D::wrappedHeight(D::S, e.description, b.textW), lineHeight(D::S) * 8.0f) + 8.0f;
+        b.descH = std::min(D::richHeight(D::S, e.description, b.textW), lineHeight(D::S) * 8.0f) + 8.0f;
         h += b.descH;
     }
     for (size_t i = 0; i < e.fields.size() && i < 6; i++)
@@ -228,6 +231,15 @@ void AppUi::compose() {
     std::string text;
     const std::u16string hint = replyToId_.empty() ? u"Message" : std::u16string(u"Reply to ") + std::u16string(replyAuthor_.begin(), replyAuthor_.end());
     if (!host_.prompt(hint.c_str(), "", false, text) || text.empty()) return;
+    finishCompose(text);
+}
+
+void AppUi::finishCompose(const std::string& text) {
+    if (plugins::Registry::isOn(host_.prefs().plugins, "markdown_preview") && md::hasMarkdown(text)) {
+        previewText_ = text;
+        overlay_ = Overlay::SendPreview;
+        return;
+    }
     host_.sendMessage(openChannelId_, text, replyToId_);
     replyToId_.clear();
     scroll_ = 0.0f;
@@ -335,8 +347,19 @@ void AppUi::updateOverlay(const input::State& in, float dt) {
         else { tapped = true; tapX = touchStartX_; tapY = touchStartY_; }
     }
     if (in.touched && !wasTouched_) { touchStartX_ = in.touchX; touchStartY_ = in.touchY; touchDragging_ = false; }
-    else if (in.touched && std::fabs(in.touchY - touchStartY_) > 14.0f) touchDragging_ = true;
+    else if (in.touched && (std::fabs(in.touchY - touchStartY_) > 14.0f || (overlay_ == Overlay::ImageViewer && std::fabs(in.touchX - touchStartX_) > 14.0f))) touchDragging_ = true;
 
+    if (overlay_ == Overlay::SendPreview) {
+        if (t & pad::B) { overlay_ = Overlay::None; previewText_.clear(); }
+        else if (t & pad::A) { std::string txt; txt.swap(previewText_); overlay_ = Overlay::None; host_.sendMessage(openChannelId_, txt, replyToId_); replyToId_.clear(); scroll_ = 0.0f; selectedMsgId_.clear(); }
+        else if (t & pad::X) {
+            std::string txt;
+            overlay_ = Overlay::None;
+            if (host_.prompt(u"Message", previewText_, false, txt) && !txt.empty()) finishCompose(txt);
+            else previewText_.clear();
+        }
+        return;
+    }
     if (overlay_ == Overlay::ActionSheet) {
         const int rows = actionConfirmDelete_ ? 2 : actionSheetRowCount();
         if (t & kUp) actionSel_ = std::max(0, actionSel_ - 1);
@@ -373,32 +396,74 @@ void AppUi::updateOverlay(const input::State& in, float dt) {
             }
         }
     } else if (overlay_ == Overlay::ImageViewer) {
-        if (t & (pad::L | kLeft)) { viewerIndex_ = viewerUrls_.empty() ? 0 : (viewerIndex_ + (int)viewerUrls_.size() - 1) % (int)viewerUrls_.size(); viewerZoom_ = 1.0f; viewerPanX_ = viewerPanY_ = 0.0f; }
-        if (t & (pad::R | kRight)) { viewerIndex_ = viewerUrls_.empty() ? 0 : (viewerIndex_ + 1) % (int)viewerUrls_.size(); viewerZoom_ = 1.0f; viewerPanX_ = viewerPanY_ = 0.0f; }
-        if (in.hold & pad::ZR) viewerZoom_ = std::min(4.0f, viewerZoom_ + dt * 2.0f);
-        if (in.hold & pad::ZL) viewerZoom_ = std::max(1.0f, viewerZoom_ - dt * 2.0f);
-        if (viewerZoom_ > 1.01f) {
-            if (in.hold & pad::STICK_R_LEFT) viewerPanX_ -= dt * 500.0f;
-            if (in.hold & pad::STICK_R_RIGHT) viewerPanX_ += dt * 500.0f;
-            if (in.hold & pad::STICK_R_UP) viewerPanY_ -= dt * 500.0f;
-            if (in.hold & pad::STICK_R_DOWN) viewerPanY_ += dt * 500.0f;
+        const int n = (int)viewerUrls_.size();
+        auto go = [&](int dir) {
+            if (n == 0) return;
+            viewerIndex_ = (viewerIndex_ + dir + n) % n;
+            viewerZoom_ = 1.0f;
+            viewerPanX_ = viewerPanY_ = 0.0f;
+        };
+        if (t & (pad::L | kLeft)) go(-1);
+        if (t & (pad::R | kRight)) go(1);
+        if (in.hold & pad::ZR) viewerZoom_ = std::min(4.0f, viewerZoom_ * (1.0f + dt * 1.6f));
+        if (in.hold & pad::ZL) viewerZoom_ = std::max(1.0f, viewerZoom_ / (1.0f + dt * 1.6f));
+        const bool zoomed = viewerZoom_ > 1.01f;
+        if (zoomed) {
+            const float v = 600.0f * dt;
+            if (in.hold & pad::STICK_R_LEFT) viewerPanX_ += v;      // the picture follows the stick, like dragging it
+            if (in.hold & pad::STICK_R_RIGHT) viewerPanX_ -= v;
+            if (in.hold & pad::STICK_R_UP) viewerPanY_ += v;
+            if (in.hold & pad::STICK_R_DOWN) viewerPanY_ -= v;
+            if (in.touched && wasTouched_ && touchDragging_) {     // drag with a finger
+                viewerPanX_ += in.touchX - viewerTouchX_;
+                viewerPanY_ += in.touchY - viewerTouchY_;
+            }
         } else {
             viewerPanX_ = viewerPanY_ = 0.0f;
+            if (!in.touched && wasTouched_ && touchDragging_) {    // swipe to the next / previous picture
+                const float dx = viewerTouchX_ - touchStartX_;
+                if (dx < -70.0f) go(1);
+                else if (dx > 70.0f) go(-1);
+            }
         }
+        if (in.touched) { viewerTouchX_ = in.touchX; viewerTouchY_ = in.touchY; }
+        viewerClampPan();
         if (t & (pad::B | pad::A)) overlay_ = Overlay::None;
-        if (in.touched && !wasTouched_) touchLastY_ = in.touchX; // reuse as "last touch x" for the drag-to-cycle gesture
-        if (in.touched && touchDragging_ && viewerZoom_ <= 1.01f) { /* handled on release below to avoid double triggers */ }
         if (tapped) {
-            const float ddx = tapX - touchStartX_; // ~0 for a simple tap; kept for symmetry, swipe handled on drag below
-            (void)ddx;
-            overlay_ = Overlay::None;
-        } else if (!in.touched && wasTouched_ && touchDragging_ && viewerZoom_ <= 1.01f) {
-            const float swipe = touchStartX_ - touchLastY_; // touchLastY_ here holds the last x (see above)
-            if (swipe > 70.0f) { viewerIndex_ = viewerUrls_.empty() ? 0 : (viewerIndex_ + 1) % (int)viewerUrls_.size(); viewerZoom_ = 1.0f; }
-            else if (swipe < -70.0f) { viewerIndex_ = viewerUrls_.empty() ? 0 : (viewerIndex_ + (int)viewerUrls_.size() - 1) % (int)viewerUrls_.size(); viewerZoom_ = 1.0f; }
+            const float dx = tapX - (W - 56.0f), dy = tapY - 46.0f;
+            float w = 0, h = 0;
+            const bool onPicture = viewerFitSize(w, h) && std::fabs(tapX - (W * 0.5f + viewerPanX_)) <= w * 0.5f && std::fabs(tapY - (H * 0.5f + 20.0f + viewerPanY_)) <= h * 0.5f;
+            if (dx * dx + dy * dy <= 40.0f * 40.0f) overlay_ = Overlay::None;       // the close button
+            else if (onPicture) {                                                    // tap the picture: zoom in / back out
+                viewerZoom_ = viewerZoom_ > 1.01f ? 1.0f : kViewerZoomTap;
+                viewerPanX_ = viewerPanY_ = 0.0f;
+            } else overlay_ = Overlay::None;                                         // tap beside it: close
         }
-        if (in.touched) touchLastY_ = in.touchX;
     }
+}
+
+// The picture's size on screen: fitted into the box with its own shape, times the zoom.
+bool AppUi::viewerFitSize(float& w, float& h) const {
+    if (viewerUrls_.empty() || viewerIndex_ < 0 || viewerIndex_ >= (int)viewerUrls_.size()) return false;
+    int iw = 0, ih = 0;
+    if (!const_cast<Host&>(host_).imageSize(viewerUrls_[(size_t)viewerIndex_], iw, ih) || iw <= 0 || ih <= 0) {
+        w = viewerBoxW() * viewerZoom_;
+        h = viewerBoxH() * viewerZoom_;
+        return true;
+    }
+    const float s = std::min(viewerBoxW() / (float)iw, viewerBoxH() / (float)ih) * viewerZoom_;
+    w = (float)iw * s;
+    h = (float)ih * s;
+    return true;
+}
+
+// The picture cannot be dragged off the screen: when it is larger than the box its edge stops at the box's edge.
+void AppUi::viewerClampPan() {
+    float w = 0, h = 0;
+    if (!viewerFitSize(w, h)) { viewerPanX_ = viewerPanY_ = 0.0f; return; }
+    const float mx = std::max(0.0f, (w - viewerBoxW()) * 0.5f), my = std::max(0.0f, (h - viewerBoxH()) * 0.5f);
+    viewerPanX_ = std::max(-mx, std::min(mx, viewerPanX_));
+    viewerPanY_ = std::max(-my, std::min(my, viewerPanY_));
 }
 
 // ---- action sheet: rows depend on the message, so input (which row is N) and drawing (what row N shows) share this ----
@@ -547,7 +612,7 @@ void AppUi::layoutMessages(float width) {
         for (const discord::Message& m : *msgs)
         {
             hash = hash * 31u + (unsigned)m.text.size() + 7u * (unsigned)m.attachments.size() + 13u * (unsigned)m.embeds.size() +
-                   (m.edited ? 5u : 0u) + (m.id.empty() ? 0u : (unsigned)(unsigned char)m.id.back());
+                   (m.edited ? 5u : 0u) + (m.deleted ? 11u : 0u) + (unsigned)m.editedFrom.size() * 3u + (m.id.empty() ? 0u : (unsigned)(unsigned char)m.id.back());
             for (const discord::Embed& e : m.embeds) hash = hash * 31u + (unsigned)e.title.size() + (unsigned)e.description.size() * 3u + (unsigned)e.fields.size() * 17u + (e.image.valid() ? 5u : 0u);
         }
     const auto anchorIt = unreadAnchor_.find(openChannelId_);
@@ -592,7 +657,7 @@ void AppUi::layoutMessages(float width) {
         if (mv_->cards) r.grouped = false;   // the TV shows each message as its own card
         float h = r.grouped ? 3.0f : (mv_->cards ? 26.0f : 12.0f) + 30.0f + (m.replyToId.empty() || (m.replySnippet.empty() && m.replyAuthor.empty()) ? 0.0f : 28.0f);
         const std::string body = m.isSystem() ? m.author.display() + " " + systemLabel(m) : onlyTheEmbedLink(m) ? std::string() : m.text;
-        h += D::wrappedHeight(D::M, body, mv_->textW);
+        h += D::richHeight(D::M, body, mv_->textW);
         for (const discord::Attachment& a : m.attachments) {
             if (a.isImage() && a.width > 0 && a.height > 0) h += fitInto((float)a.width, (float)a.height, std::min(kImgMaxW, mv_->textW), kImgMaxH).h + 8.0f;
             else h += kAttachH;
@@ -761,14 +826,27 @@ void AppUi::openActionSheet(const std::string& messageId) {
     overlay_ = Overlay::ActionSheet;
 }
 
-int AppUi::pickerTabCount() const {
-    int n = 1 + (int)discord::emojiCategories().size(); // Recent + each built-in category
+// The tabs after the built-in categories: "This server" (when the open channel is in a server with emoji of its own), then, for the
+// optional plugins, "All servers" (fake emoji) and "Stickers" (fake stickers). Neither extra tab is offered when picking a reaction.
+std::vector<int> AppUi::pickerExtraTabs() const {
+    std::vector<int> out;
+    const plugins::Registry& reg = host_.pluginRegistry();
+    const std::map<std::string, bool> on = host_.prefs().plugins;
+    const bool allEmoji = reg.allServersEmojiTab(on), stickers = reg.stickerTab(on);
     std::lock_guard<std::mutex> l(host_.state().mutex());
     const discord::Channel* c = openChannelId_.empty() ? nullptr : host_.state().channel(openChannelId_);
     if (c && !c->isDm())
         if (const discord::Guild* g = host_.state().guild(c->guildId))
-            if (!g->emojis.empty()) n++;
-    return n;
+            if (!g->emojis.empty()) out.push_back(0);
+    if (pickerTargetMsgId_.empty()) {
+        if (allEmoji) out.push_back(1);
+        if (stickers) out.push_back(2);
+    }
+    return out;
+}
+
+int AppUi::pickerTabCount() const {
+    return 1 + (int)discord::emojiCategories().size() + (int)pickerExtraTabs().size();   // Recent + each built-in category + the extras
 }
 
 std::vector<discord::Emoji> AppUi::pickerTab(int index, const char** label) const {
@@ -792,11 +870,25 @@ std::vector<discord::Emoji> AppUi::pickerTab(int index, const char** label) cons
         }
         return out;
     }
-    if (label) *label = "This server";
+    const std::vector<int> extra = pickerExtraTabs();
+    const size_t k = (size_t)index - 1 - cats.size();
+    const int kind = k < extra.size() ? extra[k] : 0;
+    if (label) *label = kind == 1 ? "All servers" : kind == 2 ? "Stickers" : "This server";
+    if (label) return out;   // the tab strip only wants the name
     std::lock_guard<std::mutex> l(host_.state().mutex());
-    const discord::Channel* c = openChannelId_.empty() ? nullptr : host_.state().channel(openChannelId_);
-    if (c && !c->isDm())
-        if (const discord::Guild* g = host_.state().guild(c->guildId)) out = g->emojis;
+    if (kind == 0) {
+        const discord::Channel* c = openChannelId_.empty() ? nullptr : host_.state().channel(openChannelId_);
+        if (c && !c->isDm())
+            if (const discord::Guild* g = host_.state().guild(c->guildId)) out = g->emojis;
+    } else {
+        for (const discord::Guild& g : host_.state().guilds()) {
+            const std::vector<discord::Emoji>& src = kind == 1 ? g.emojis : g.stickers;
+            for (const discord::Emoji& e : src) {
+                if (out.size() >= 600) return out;
+                out.push_back(e);
+            }
+        }
+    }
     return out;
 }
 
@@ -810,9 +902,12 @@ void AppUi::openEmojiPicker(const std::string& reactToMessageId) {
 void AppUi::pickEmoji(const discord::Emoji& e) {
     if (!pickerTargetMsgId_.empty()) {
         host_.react(openChannelId_, pickerTargetMsgId_, e, true);
+    } else if (e.isSticker()) {   // a sticker goes out as a picture (a link), at once
+        host_.sendMessage(openChannelId_, plugins::stickerLink(e.id, e.name, e.stickerFormat), replyToId_);
+        replyToId_.clear();
     } else if (e.isCustom()) {
         std::string text;
-        if (host_.prompt(u"Message", ":" + e.name + ":", false, text) && !text.empty()) host_.sendMessage(openChannelId_, text, replyToId_);
+        if (host_.prompt(u"Message", std::string(e.animated ? "<a:" : "<:") + e.name + ":" + e.id + ">", false, text) && !text.empty()) host_.sendMessage(openChannelId_, text, replyToId_);
         replyToId_.clear();
     } else {
         std::string text;
@@ -833,13 +928,13 @@ void AppUi::collectViewerImages(const std::string& channelId) {
         int idx = 0;
         for (const discord::Attachment& a : m.attachments) {
             if (!a.isImage()) continue;
-            viewerUrls_.push_back(discord::cdn::resized(a.source(), 1600, 1600));
+            viewerUrls_.push_back(discord::cdn::resizedToFit(a.source(), a.width, a.height, kViewerMaxPx));
             viewerSource_.emplace_back(m.id, idx++);
         }
         for (const discord::Embed& e : m.embeds) {
             const discord::EmbedMedia& pic = e.picture();
             if (!pic.valid()) continue;
-            viewerUrls_.push_back(discord::cdn::resized(pic.source(), 1600, 1600));
+            viewerUrls_.push_back(discord::cdn::resizedToFit(pic.source(), pic.width, pic.height, kViewerMaxPx));
             viewerSource_.emplace_back(m.id, idx++);
         }
     }
@@ -852,6 +947,10 @@ void AppUi::openViewerFor(const std::string& messageId, int which) {
             viewerIndex_ = (int)i;
             viewerZoom_ = 1.0f;
             viewerPanX_ = viewerPanY_ = 0.0f;
+            viewerThumb_.clear();
+            viewerThumbIndex_ = -1;
+            for (const PicHit& ph : picHits_)
+                if (ph.messageId == messageId && ph.pictureIndex == which && !ph.thumb.empty()) { viewerThumb_ = ph.thumb; viewerThumbIndex_ = (int)i; }
             overlay_ = Overlay::ImageViewer;
             return;
         }
@@ -924,7 +1023,7 @@ void AppUi::drawEmbed(ImDrawList* d, const discord::Embed& e, float x, float y, 
     }
     if (b.descH > 0) {
         d->PushClipRect(ImVec2(tx, ty), ImVec2(tx + b.textW + 4, ty + b.descH - 6), true);
-        D::wrapped(d, D::S, tx, ty, b.textW, D::c().onSurface, e.description);
+        D::rich(d, D::S, tx, ty, b.textW, D::c().onSurface, e.description);
         d->PopClipRect();
         ty += b.descH;
     }
@@ -1150,6 +1249,23 @@ void AppUi::drawQr(bool drc) {
 
 
 
+void AppUi::drawSendPreview() {
+    ImDrawList* d = dl();
+    d->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), D::c().scrim);
+    const float x0 = 160.0f, x1 = W - 160.0f, y0 = 110.0f, y1 = H - 110.0f;
+    D::roundRect(d, x0, y0, x1, y1, 36.0f, D::c().surfaceContainer);
+    D::text(d, D::L, x0 + 32.0f, y0 + 26.0f, D::c().onSurface, "Preview", 0.0f, true);
+    const float tw = x1 - x0 - 64.0f, th = D::richHeight(D::M, previewText_, tw);
+    d->PushClipRect(ImVec2(x0 + 32.0f, y0 + 80.0f), ImVec2(x1 - 32.0f, y1 - 90.0f), true);
+    D::rich(d, D::M, x0 + 32.0f, y0 + 80.0f, tw, D::c().onSurface, previewText_, true);
+    d->PopClipRect();
+    (void)th;
+    float x = x0 + 32.0f;
+    x += D::hintChip(d, x, y1 - 62.0f, "A", "Send");
+    x += D::hintChip(d, x, y1 - 62.0f, "X", "Edit");
+    D::hintChip(d, x, y1 - 62.0f, "B", "Cancel");
+}
+
 void AppUi::drawActionSheet() {
     ImDrawList* d = dl();
     d->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), D::c().scrim);
@@ -1220,7 +1336,8 @@ void AppUi::drawEmojiPicker() {
         if (cy > y1 - 60.0f) break;
         const bool sel = i == pickerSel_;
         if (sel) D::roundRect(d, cx + 4.0f, cy + 4.0f, cx + kCellSize - 4.0f, cy + kCellSize - 4.0f, 14.0f, D::c().primaryContainer);
-        if (emoji[(size_t)i].isCustom()) drawPicture(d, cx + 14.0f, cy + 14.0f, kCellSize - 28.0f, kCellSize - 28.0f, discord::cdn::emojiUrl(emoji[(size_t)i], 48), 8.0f, "");
+        if (emoji[(size_t)i].isSticker()) drawPicture(d, cx + 8.0f, cy + 8.0f, kCellSize - 16.0f, kCellSize - 16.0f, discord::cdn::stickerUrl(emoji[(size_t)i], 128), 8.0f, "");
+        else if (emoji[(size_t)i].isCustom()) drawPicture(d, cx + 14.0f, cy + 14.0f, kCellSize - 28.0f, kCellSize - 28.0f, discord::cdn::emojiUrl(emoji[(size_t)i], 48), 8.0f, "");
         else D::textCentered(d, 40.0f, cx + kCellSize * 0.5f, cy + kCellSize * 0.5f - 24.0f, D::c().onSurface, emoji[(size_t)i].name);
     }
     d->PopClipRect();
@@ -1240,24 +1357,43 @@ void AppUi::drawImageViewer() {
     }
     const std::string& url = viewerUrls_[(size_t)viewerIndex_];
     const uint64_t tex = host_.image(url);
-    const float boxW = W - 160.0f, boxH = H - 220.0f, cx = W * 0.5f + viewerPanX_, cy = H * 0.5f + 20.0f + viewerPanY_;
-    if (tex) {
-        // A fixed-size box with no known aspect ratio stored here: draw it at a sensible large size (ImGui images do not
-        // need an intrinsic size the way CSS does), centered, scaled by viewerZoom_.
-        const float w = boxW * viewerZoom_, h = boxH * viewerZoom_;
+    const float cx = W * 0.5f + viewerPanX_, cy = H * 0.5f + 20.0f + viewerPanY_;
+    float w = 0, h = 0;
+    viewerFitSize(w, h);
+    // While the big picture loads, the chat's small copy of it stands in (blurry, but the right shape and no spinner).
+    uint64_t shown = tex;
+    std::string shownUrl = url;
+    if (!tex && viewerIndex_ == viewerThumbIndex_ && !viewerThumb_.empty()) {
+        const uint64_t th = host_.image(viewerThumb_);
+        if (th) { shown = th; shownUrl = viewerThumb_; }
+    }
+    if (shown) {
+        int iw = 0, ih = 0;
+        float dw = w, dh = h;
+        if (shownUrl != url && host_.imageSize(shownUrl, iw, ih) && iw > 0 && ih > 0) {   // the stand-in has its own shape: fit it the same way
+            const float sc = std::min(viewerBoxW() / (float)iw, viewerBoxH() / (float)ih) * viewerZoom_;
+            dw = (float)iw * sc;
+            dh = (float)ih * sc;
+        }
         d->PushClipRect(ImVec2(40.0f, 70.0f), ImVec2(W - 40.0f, H - 90.0f), true);
-        d->AddImage((ImTextureID)tex, ImVec2(cx - w * 0.5f, cy - h * 0.5f), ImVec2(cx + w * 0.5f, cy + h * 0.5f));
+        d->AddImage((ImTextureID)shown, ImVec2(cx - dw * 0.5f, cy - dh * 0.5f), ImVec2(cx + dw * 0.5f, cy + dh * 0.5f));
         d->PopClipRect();
+        if (!tex) D::loader(d, W * 0.5f, H - 120.0f, 20.0f, D::c().primary);   // still fetching the sharp one
     } else if (host_.imageFailed(url)) {
         D::icon(d, D::Icon::Alert, cx, cy, 72.0f, D::c().error);
         D::textCentered(d, D::M, cx, cy + 56.0f, D::c().onSurfaceVariant, "This picture could not be loaded");
     } else {
         D::loader(d, cx, cy, 44.0f, D::c().primary);
     }
+    // the close button (touch) and the zoom level
+    d->AddCircleFilled(ImVec2(W - 56.0f, 46.0f), 30.0f, IM_COL32(255, 255, 255, 40));
+    D::icon(d, D::Icon::Close, W - 56.0f, 46.0f, 26.0f, D::c().onSurface);
+    if (viewerZoom_ > 1.01f) D::text(d, D::S, 48.0f, 30.0f, D::c().onSurface, std::to_string((int)(viewerZoom_ * 100.0f + 0.5f)) + "%");
     if (viewerUrls_.size() > 1) D::textCentered(d, D::S, W * 0.5f, 30.0f, D::c().onSurface, std::to_string(viewerIndex_ + 1) + " / " + std::to_string(viewerUrls_.size()));
     float hx = 40.0f;
     if (viewerUrls_.size() > 1) hx += D::hintChip(d, hx, H - 56.0f, "L R", "Next picture");
     hx += D::hintChip(d, hx, H - 56.0f, "ZL ZR", "Zoom");
+    hx += D::hintChip(d, hx, H - 56.0f, "Tap", viewerZoom_ > 1.01f ? "Zoom out" : "Zoom in");
     D::hintChip(d, hx, H - 56.0f, "B", "Close");
 }
 
@@ -1367,15 +1503,23 @@ const AppUi::Hit* AppUi::hitAt(float x, float y) const {
 
 bool AppUi::toggleValue(int id) {
     const Prefs p = host_.prefs();
+    if (isPluginToggle(id)) {
+        const plugins::Registry& reg = host_.pluginRegistry();
+        const size_t i = (size_t)(id - SID_PluginBase);
+        return i < reg.count() && plugins::Registry::isOn(p.plugins, reg.at(i).id());
+    }
     switch (id) {
     case SID_ConsoleIcon: return host_.presenceEnabled();
     case SID_EchoCancel: return p.echoCancel;
     case SID_ReceiveVideo: return p.receiveVideo;
+    case SID_BadNetwork: return p.badNetwork;
     case SID_PlaintextToken: return p.allowPlaintextToken;
     case SID_MarkReadDiscord: return p.markReadOnDiscord;
     case SID_NotifyMessages: return p.notifyMessages;
     case SID_SoundNotification: return p.soundNotification;
     case SID_SoundRingtone: return p.soundRingtone;
+    case SID_LedMessage: return p.ledMessage;
+    case SID_LedCall: return p.ledCall;
     case SID_SdLog: return host_.logging();
     default: return false;
     }
@@ -1383,16 +1527,36 @@ bool AppUi::toggleValue(int id) {
 
 void AppUi::flipToggle(int id) {
     Prefs p = host_.prefs();
+    if (isPluginToggle(id)) {
+        const plugins::Registry& reg = host_.pluginRegistry();
+        const size_t i = (size_t)(id - SID_PluginBase);
+        if (i >= reg.count()) return;
+        const std::string pid = reg.at(i).id();
+        const bool on = plugins::Registry::isOn(p.plugins, pid);
+        if (!on && reg.at(i).warning() && warnArmId_ != id) {   // a plugin with a warning needs a second press
+            warnArmId_ = id;
+            warnArm_ = 6.0f;
+            return;
+        }
+        warnArmId_ = 0;
+        p.plugins[pid] = !on;
+        host_.setPrefs(p);
+        return;
+    }
+    warnArmId_ = 0;
     switch (id) {
     case SID_ConsoleIcon: host_.setPresenceEnabled(!host_.presenceEnabled()); return;
     case SID_SdLog: host_.setLogging(!host_.logging()); return;
     case SID_EchoCancel: p.echoCancel = !p.echoCancel; break;
     case SID_ReceiveVideo: p.receiveVideo = !p.receiveVideo; break;
+    case SID_BadNetwork: p.badNetwork = !p.badNetwork; break;
     case SID_PlaintextToken: p.allowPlaintextToken = !p.allowPlaintextToken; break;
     case SID_MarkReadDiscord: p.markReadOnDiscord = !p.markReadOnDiscord; break;
     case SID_NotifyMessages: p.notifyMessages = !p.notifyMessages; break;
     case SID_SoundNotification: p.soundNotification = !p.soundNotification; break;
     case SID_SoundRingtone: p.soundRingtone = !p.soundRingtone; break;
+    case SID_LedMessage: p.ledMessage = !p.ledMessage; break;
+    case SID_LedCall: p.ledCall = !p.ledCall; break;
     default: return;
     }
     host_.setPrefs(p);
@@ -1450,6 +1614,8 @@ void AppUi::applySlider(int id, const std::string& user, float f) {
 }
 
 std::vector<SettingsItem> AppUi::settingsItemsNow() {
+    if (settingsPage_ == kPluginsPage) return pluginItems(host_.pluginRegistry());
+    if (settingsPage_ == kLedPage) return ledPageItems();
     if (settingsPage_ != 0) return settingsItems(settingsPage_);
     acct_ = host_.accounts();
     acctLabels_.clear();
@@ -1490,6 +1656,25 @@ void AppUi::activateButton(int id) {
     case SID_Reconnect: settingsOpen_ = false; host_.reconnect(); break;
     case SID_TestDing: host_.testSound(false); break;
     case SID_TestRing: host_.testSound(true); break;
+    case SID_LedMessagePreset: case SID_LedCallPreset: {
+        Prefs p = host_.prefs();
+        int& v = id == SID_LedMessagePreset ? p.ledMessagePreset : p.ledCallPreset;
+        v = (v + 1) % led::kPresetCount;
+        host_.setPrefs(p);
+        if (led::hardwareSlot(v) >= 0) host_.ledPreviewPreset(v);
+        else host_.ledPreview(led::presetPattern(v, p.ledCustom));
+        break;
+    }
+    case SID_LedEdit: openLedEditor(); break;
+    case SID_LedTestMessage: case SID_LedTestCall: {
+        const Prefs p = host_.prefs();
+        const int pr = id == SID_LedTestMessage ? p.ledMessagePreset : p.ledCallPreset;
+        if (led::hardwareSlot(pr) >= 0) host_.ledPreviewPreset(pr);
+        else host_.ledPreview(led::presetPattern(pr, p.ledCustom));
+        toast_ = "Playing on the Home button";
+        toastLeft_ = 2.0f;
+        break;
+    }
     default: break;
     }
 }
@@ -1572,8 +1757,14 @@ void AppUi::onHit(const Hit& h) {
         break;
     case HitProfile: openProfile(); break;
     case HitProfileRow: activateProfileRow(h.a); break;
-    case HitSettingsPage: settingsPage_ = h.a; settingsSel_ = 0; logoutArm_ = 0.0f; break;
+    case HitSettingsPage: settingsPage_ = h.a; settingsSel_ = 0; logoutArm_ = 0.0f; warnArmId_ = 0; break;
     case HitToggle: flipToggle(h.a); break;
+    case HitLedRow: ledEdit(0, h.a, 0); break;
+    case HitLedToggle: ledEdit(1, h.a, 0); break;
+    case HitLedAdj: ledEdit(2, h.a, h.s == "-" ? -1 : 1); break;
+    case HitLedAdd: ledEdit(3, ledSel_, 0); break;
+    case HitLedDel: ledEdit(4, ledSel_, 0); break;
+    case HitLedDone: ledEdit(5, 0, 0); break;
     case HitButton: activateButton(h.a); break;
     case HitMuteUser: host_.setUserMuted(h.s, !host_.userMuted(h.s)); break;
     default: break;
@@ -1734,13 +1925,15 @@ void AppUi::updateSettings(const input::State& in, float dt) {
     (void)dt;
     const uint32_t t = in.trigger;
     if (t & (pad::B | pad::PLUS)) { settingsOpen_ = false; logoutArm_ = 0.0f; return; }
-    if (t & pad::L) { settingsPage_ = (settingsPage_ + kSettingsPageCount - 1) % kSettingsPageCount; settingsSel_ = 0; logoutArm_ = 0.0f; }
-    if (t & pad::R) { settingsPage_ = (settingsPage_ + 1) % kSettingsPageCount; settingsSel_ = 0; logoutArm_ = 0.0f; }
+    if (t & pad::L) { settingsPage_ = (settingsPage_ + kSettingsPageCount - 1) % kSettingsPageCount; settingsSel_ = 0; logoutArm_ = 0.0f; warnArmId_ = 0; }
+    if (t & pad::R) { settingsPage_ = (settingsPage_ + 1) % kSettingsPageCount; settingsSel_ = 0; logoutArm_ = 0.0f; warnArmId_ = 0; }
     if (settingsPage_ == kAppearancePage) { updateAppearance(in, dt); return; }
     const auto items = settingsItemsNow();
     settingsSel_ = std::max(0, std::min((int)items.size() - 1, settingsSel_));
+    const int selBefore = settingsSel_;
     if (t & kUp) settingsSel_ = std::max(0, settingsSel_ - 1);
     if (t & kDown) settingsSel_ = std::min((int)items.size() - 1, settingsSel_ + 1);
+    if (settingsSel_ != selBefore) warnArmId_ = 0;   // moving away cancels a pending warning
     const SettingsItem& it = items[(size_t)settingsSel_];
     if (it.kind == SI_Slider) {
         if (t & kLeft) stepSlider(it.id, -1);
@@ -1758,6 +1951,7 @@ void AppUi::updateMain(const input::State& in, float dt) {
 
     if (settingsOpen_) {
         if (colorOpen_) updateColorPicker(in, dt);
+        else if (ledEditOpen_) updateLedEditor(in, dt);
         else updateSettings(in, dt);
         updateTouch(in, dt, false);
         return;
@@ -1837,9 +2031,12 @@ void AppUi::updateMain(const input::State& in, float dt) {
 
 void AppUi::update(const input::State& in, float dt) {
     runTime_ += dt;
+    if (in.trigger || in.touched) host_.userActive();
     applyTheme();
     toastLeft_ = std::max(0.0f, toastLeft_ - dt);
     logoutArm_ = std::max(0.0f, logoutArm_ - dt);
+    warnArm_ = std::max(0.0f, warnArm_ - dt);
+    if (warnArm_ <= 0.0f) warnArmId_ = 0;
     const std::string err = host_.takeError();
     if (!err.empty()) { toast_ = err; toastLeft_ = 5.0f; }
 
@@ -1945,6 +2142,7 @@ void AppUi::drawDrc() {
         if (crumbs_) crumb("main screen, GamePad pass " + std::to_string(mainFrames_));
         drawDesktop();
         if (overlay_ == Overlay::ActionSheet) drawActionSheet();
+        else if (overlay_ == Overlay::SendPreview) drawSendPreview();
         else if (overlay_ == Overlay::EmojiPicker) drawEmojiPicker();
         else if (overlay_ == Overlay::ImageViewer) drawImageViewer();
         if (callViewOpen_) drawCallView();
@@ -2067,23 +2265,31 @@ void AppUi::drawMessageList(bool interactive) {
             };
             if (m.author.bot) badge("BOT", D::c().primaryContainer, D::c().onPrimaryContainer);
             else if (presenceOn && m.author.id == st.me().id) badge("CONSOLE", D::alpha(D::c().online, 0.22f), D::c().online);
-            const std::string when = (cards ? "Today at " : "") + discord::clockOf(m.timestamp) + (m.edited ? "  (edited)" : "");
-            D::text(d, D::XS, tx, cy + 5.0f, D::c().outline, cards ? when : discord::clockOf(m.timestamp) + (m.edited ? "  (edited)" : ""));
+            std::string flag = m.edited ? "  (edited)" : "";
+            if (!m.editedFrom.empty()) {   // message logger: what it said before
+                std::string was = m.editedFrom.back();
+                for (char& ch : was) if (ch == '\n') ch = ' ';
+                if (was.size() > 48) { size_t cut = 48; while (cut > 0 && ((unsigned char)was[cut] & 0xC0) == 0x80) cut--; was = was.substr(0, cut) + "..."; }
+                flag = "  (edited, was: " + was + ")";
+            }
+            if (m.deleted) flag += "  (deleted)";
+            const std::string when = (cards ? "Today at " : "") + discord::clockOf(m.timestamp) + flag;
+            D::text(d, D::XS, tx, cy + 5.0f, m.deleted ? D::c().error : D::c().outline, when);
             textY = cy + 30.0f;
         } else {
             textY = y + 3.0f;
         }
         const std::string body = m.isSystem() ? m.author.display() + " " + systemLabel(m) : onlyTheEmbedLink(m) ? std::string() : m.text;
         const ImU32 ink = m.isSystem() ? D::c().onSurfaceVariant : D::c().onSurface;
-        const float th = D::wrappedHeight(D::M, body, mv_->textW);
-        if (th > 0) D::wrapped(d, D::M, mv_->textX + ox, textY, mv_->textW, ink, body);
+        const float th = D::richHeight(D::M, body, mv_->textW);
+        if (th > 0) D::rich(d, D::M, mv_->textX + ox, textY, mv_->textW, ink, body, m.id == selectedMsgId_);
         float ay = textY + th + (th > 0 ? 4.0f : 0.0f);
         for (const discord::Attachment& a : m.attachments) {
             if (a.isImage() && a.width > 0 && a.height > 0) {
                 const Fit f = fitInto((float)a.width, (float)a.height, std::min(kImgMaxW, mv_->textW), kImgMaxH);
                 const float px = mv_->textX + ox;
                 drawPicture(d, px, ay, f.w, f.h, discord::cdn::resized(a.source(), (int)f.w, (int)f.h), 14.0f, a.filename);
-                if (interactive && ox == 0.0f) picHits_.push_back({px, ay, px + f.w, ay + f.h, m.id, picIdx});
+                if (interactive && ox == 0.0f) picHits_.push_back({px, ay, px + f.w, ay + f.h, m.id, picIdx, discord::cdn::resized(a.source(), (int)f.w, (int)f.h)});
                 picIdx++;
                 ay += f.h + 8.0f;
                 continue;

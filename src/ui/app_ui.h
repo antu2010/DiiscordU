@@ -7,9 +7,12 @@
 //
 // AppUi talks to the rest of the app only through Host, so the host tests drive it with a fake and render screenshots.
 #pragma once
+#include "../util/led_pattern.h"
 #include <map>
 #include <set>
 #include <string>
+
+#include "../plugins/plugin.h"
 #include <unordered_map>
 #include <vector>
 
@@ -28,7 +31,7 @@ namespace ui {
 
 // Where a picture / reaction chip landed on screen in the LAST drawn frame, so touch (one frame later) can hit-test it
 // without redoing the embed/attachment layout maths a second time.
-struct PicHit { float x0, y0, x1, y1; std::string messageId; int pictureIndex; };
+struct PicHit { float x0, y0, x1, y1; std::string messageId; int pictureIndex; std::string thumb; };   // thumb: the picture as the chat drew it (shown while the big one loads)
 struct ReactHit { float x0, y0, x1, y1; std::string messageId; int reactionIndex; }; // reactionIndex -1 = the "add" chip
 
 static const int kPickAccent = -1, kPickAccent2 = -2;   // what the colour picker edits besides a theme::Role
@@ -62,7 +65,15 @@ struct Prefs {
     int outputVolume = 100;     // percent, 0..300
     bool echoCancel = true;
     bool receiveVideo = true;
+    bool badNetwork = false;
+    std::map<std::string, bool> plugins;   // plugin id -> on
     bool allowPlaintextToken = false;   // keep the login as plain text when the console key cannot be read (default: RAM only)
+    bool ledMessage = true;
+    int ledMessagePreset = 0;        // led::Preset
+    bool ledCall = true;
+    int ledCallPreset = 3;
+    led::HwConfig ledHw;
+    led::Pattern ledCustom;
     bool markReadOnDiscord = true;   // reading a channel / "mark as read" is also told to Discord
 };
 
@@ -166,8 +177,14 @@ public:
     virtual void setStreaming(bool /*on*/) {}
     // Settings, notifications and sounds.
     virtual Prefs prefs() { return Prefs(); }
+    // The plugins (Settings > Plugins lists them). Default: none.
+    virtual const plugins::Registry& pluginRegistry() { static plugins::Registry none; return none; }
     virtual void setPrefs(const Prefs& /*p*/) {}
     virtual void testSound(bool /*ringtone*/) {}
+    // Home button LED: the user pressed or touched something (a message light may go out); the editor plays a pattern for a few seconds.
+    virtual void userActive() {}
+    virtual void ledPreview(const led::Pattern& /*p*/) {}
+    virtual void ledPreviewPreset(int /*preset*/) {}
     virtual bool takeNotice(Notice& /*out*/) { return false; }   // the next message banner to show, if any
     // Video in calls. Cameras: any number up to maxCameras() at once. Streams: one.
     virtual std::vector<CameraInfo> cameras() { return {}; }
@@ -198,6 +215,8 @@ public:
     // download). `imageFailed`: it could not be loaded (the screen then says so instead of spinning forever).
     virtual uint64_t image(const std::string& url) = 0;
     virtual bool imageFailed(const std::string& url) = 0;
+    // Pixel size of a picture that is ready (so it can be drawn without stretching). false = unknown.
+    virtual bool imageSize(const std::string& url, int& w, int& h) { (void)url; (void)w; (void)h; return false; }
 
     // The software keyboard. Blocks (it runs its own frames). false = cancelled.
     virtual bool prompt(const char16_t* hint, const std::string& initial, bool password, std::string& out) = 0;
@@ -219,7 +238,7 @@ public:
     // For tests / screenshots.
     enum class Pane { Rail, Channels, Messages };          // what the GamePad's D-pad is moving through
     enum class TvMode { Messages, Call, Stream };          // what the TV shows
-    enum class Overlay { None, ActionSheet, EmojiPicker, ImageViewer };
+    enum class Overlay { None, ActionSheet, EmojiPicker, ImageViewer, SendPreview };
     Pane pane() const { return pane_; }
     TvMode tvMode() const { return tvMode_; }
     const std::string& openChannel() const { return openChannelId_; }
@@ -235,6 +254,8 @@ public:
     bool callViewOpen() const { return callViewOpen_; }
     const std::string& callFocus() const { return callFocus_; }
     bool colorPickerOpen() const { return colorOpen_; }
+    bool ledEditorOpen() const { return ledEditOpen_; }
+    const led::Pattern& ledDraft() const { return ledDraft_; }
     const theme::Prefs& themeNow() const { return theme_; }
     bool noticeShown() const { return noticeKind_ != 0; }
     float messageScroll() const { return scroll_; }
@@ -265,7 +286,8 @@ private:
     enum HitKind { HitNone = 0, HitRail, HitChannel, HitSettings, HitMic, HitDeaf, HitLeave, HitGoLive, HitMixer, HitTvMode, HitCall,
                    HitQuick, HitComposer, HitAttach, HitEmoji, HitSend, HitNoticeYes, HitNoticeNo, HitSettingsPage, HitToggle, HitSlider,
                    HitButton, HitMuteUser, HitClose, HitHome, HitBack, HitNoticeBody, HitWatch, HitWatchCard, HitWatchStream, HitCamera,
-                   HitMarkRead, HitJump, HitCallView, HitCallTile, HitCallBack, HitCallMode, HitAppRow, HitPreset, HitSegment, HitSwatch, HitPickDone, HitPickHex, HitPickReset, HitPickAuto, HitProfile, HitProfileRow, HitAttachBack, HitAttachRow, HitAttachShot, HitAttachSend };
+                   HitMarkRead, HitJump, HitCallView, HitCallTile, HitCallBack, HitCallMode, HitAppRow, HitPreset, HitSegment, HitSwatch, HitPickDone, HitPickHex, HitPickReset, HitPickAuto, HitProfile, HitProfileRow, HitAttachBack, HitAttachRow, HitAttachShot, HitAttachSend,
+                   HitLedRow, HitLedToggle, HitLedAdj, HitLedAdd, HitLedDel, HitLedDone };
     struct Hit { float x0, y0, x1, y1; int kind; int a; std::string s; float sx0, sx1; };
     void hit(float x0, float y0, float x1, float y1, int kind, int a = 0, const std::string& s = std::string(), float sx0 = 0, float sx1 = 0) {
         hits_.push_back({x0, y0, x1, y1, kind, a, s, sx0, sx1});
@@ -373,6 +395,8 @@ private:
     void cycleTvMode();
     // overlays
     void drawActionSheet();
+    void drawSendPreview();
+    void finishCompose(const std::string& text);   // sends, or opens the preview first when the plugin is on and there is formatting
     void drawEmojiPicker();
     void drawImageViewer();
     void openActionSheet(const std::string& messageId);
@@ -380,6 +404,7 @@ private:
     void pickEmoji(const discord::Emoji& e);
     std::vector<discord::Emoji> pickerTab(int index, const char** label) const; // "Recent" / a category / "This server"
     int pickerTabCount() const;
+    std::vector<int> pickerExtraTabs() const;   // 0 This server, 1 All servers (fake emoji), 2 Stickers (fake stickers)
     void openViewerFor(const std::string& messageId, int which); // which = index of the picture within that message
     void collectViewerImages(const std::string& channelId);      // fills viewerUrls_ from every loaded message, newest last
     void startReply(const std::string& messageId);
@@ -465,6 +490,17 @@ private:
     std::vector<std::string> bgFiles_;
     int appSel_ = 0;
     float appScroll_ = 0.0f;
+    // Home LED: the custom animation editor (led_ui.cpp)
+    bool ledEditOpen_ = false;
+    led::Pattern ledDraft_;
+    int ledSel_ = 0;
+    std::vector<std::string> ledLabels_, ledHints_;   // the Home LED page's item texts (SettingsItem holds plain pointers)
+    void openLedEditor();
+    void drawLedEditor();
+    void updateLedEditor(const input::State& in, float dt);
+    void ledEdit(int op, int row, int arg);           // op: 0 select, 1 on/off, 2 +/- (arg in steps of kStepMs), 3 add, 4 delete, 5 done
+    void ledCommit();                                  // saves the draft as the custom animation and plays it on the LED
+    std::vector<SettingsItem> ledPageItems();
     bool colorOpen_ = false;
     int colorTarget_ = 0, colorSel_ = 0;
     float pickH_ = 0, pickS_ = 0, pickV_ = 1;
@@ -492,6 +528,8 @@ private:
     float sliderX0_ = 0, sliderX1_ = 1;
     bool sideEnsure_ = true;         // scroll the sidebar so the selected channel is visible (after a button moved it)
     float sideDragLastY_ = 0;
+    int warnArmId_ = 0;               // a plugin with a warning (Settings > Plugins): its toggle waits for a second press
+    float warnArm_ = 0.0f;
     float logoutArm_ = 0.0f;         // Log Out needs a second tap within a few seconds
     std::string sliderUser_;
     std::string toast_;
@@ -512,12 +550,20 @@ private:
     std::string actionMsgId_;
     int actionSel_ = 0;
     bool actionConfirmDelete_ = false;
+    std::string previewText_;                      // the message waiting in the send preview
     std::string pickerTargetMsgId_;   // "" = for the composer
     int pickerCat_ = 0, pickerSel_ = 0;
     std::vector<std::string> viewerUrls_;
     std::vector<std::pair<std::string, int>> viewerSource_; // (messageId, picture index) matching viewerUrls_, for context
     int viewerIndex_ = 0;
     float viewerZoom_ = 1.0f, viewerPanX_ = 0.0f, viewerPanY_ = 0.0f;
+    float viewerTouchX_ = 0.0f, viewerTouchY_ = 0.0f;   // the last touch point while the viewer is open (pan, swipe)
+    std::string viewerThumb_;                           // the chat's small copy of the picture that was opened
+    int viewerThumbIndex_ = -1;
+    bool viewerFitSize(float& w, float& h) const;       // the picture's size on screen at the current zoom
+    void viewerClampPan();
+    float viewerBoxW() const { return layout::W - 160.0f; }
+    float viewerBoxH() const { return layout::H - 220.0f; }
     long long lastTypingSentMs_ = 0;
     bool suppressNextOverlayRelease_ = false; // see updateMessagesTouch's long-press branch
     float runTime_ = 0.0f;   // accumulated dt, for double-tap / long-press timing (no wall clock needed)

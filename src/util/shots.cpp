@@ -16,6 +16,7 @@ bool hasPictureExtension(const std::string& name) {
 }
 
 namespace {
+constexpr int kMaxShotDepth = 4;   // folders below the screenshot folder that are searched
 void scan(const std::string& dir, int depth, std::vector<ShotInfo>& out, size_t cap) {
     DIR* d = opendir(dir.c_str());
     if (!d) return;
@@ -26,7 +27,7 @@ void scan(const std::string& dir, int depth, std::vector<ShotInfo>& out, size_t 
         struct stat st;
         if (stat(path.c_str(), &st) != 0) continue;
         if (S_ISDIR(st.st_mode)) {
-            if (depth < 1) scan(path, depth + 1, out, cap);
+            if (depth < kMaxShotDepth) scan(path, depth + 1, out, cap);
         } else if (S_ISREG(st.st_mode) && hasPictureExtension(name) && st.st_size > 0 && st.st_size <= kMaxUploadBytes) {
             if (out.size() >= cap * 8 + 64) break;   // a folder with thousands of files: keep looking bounded
             ShotInfo s;

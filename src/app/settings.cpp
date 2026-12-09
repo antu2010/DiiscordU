@@ -108,9 +108,19 @@ bool loadSettings(const std::string& path, Settings& out) {
     boolOf("sound_notification", out.soundNotification);
     boolOf("sound_ringtone", out.soundRingtone);
     boolOf("echo_cancel", out.echoCancel);
+    boolOf("bad_network", out.badNetwork);
     boolOf("receive_video", out.receiveVideo);
     boolOf("allow_plaintext_token", out.allowPlaintextToken);
     boolOf("mark_read_on_discord", out.markReadOnDiscord);
+    boolOf("led_message", out.ledMessage);
+    boolOf("led_call", out.ledCall);
+    intOf("led_message_preset", out.ledMessagePreset, 0, led::kPresetCount - 1);
+    intOf("led_call_preset", out.ledCallPreset, 0, led::kPresetCount - 1);
+    intOf("led_hw_arg", out.ledHw.arg, 0, 1);
+    intOf("led_hw_steady", out.ledHw.pattern[0], 0, led::kHwPatternMax);
+    intOf("led_hw_pulse", out.ledHw.pattern[1], 0, led::kHwPatternMax);
+    intOf("led_hw_fast", out.ledHw.pattern[2], 0, led::kHwPatternMax);
+    if (j["led_custom"].isString()) { led::Pattern lp; if (led::parse(j.str("led_custom", 512), lp)) out.ledCustom = lp; }
     if (j["theme"].isObject()) loadTheme(j["theme"], out.theme);
     intOf("sound_volume", out.soundVolume, 0, 100);
     intOf("mic_volume", out.micVolume, 0, 300);
@@ -119,6 +129,11 @@ bool loadSettings(const std::string& path, Settings& out) {
         size_t seen = 0;
         for (auto it = doc["user_volume"].begin(); it != doc["user_volume"].end() && seen < 512; ++it, ++seen)
             if (it.value().is_number() && djson::isSafeId(it.key())) out.setVolumeOf(it.key(), djson::View(it.value()).asInt());
+    }
+    if (doc.contains("plugins") && doc["plugins"].is_object()) {   // Settings > Plugins: id -> on
+        size_t seen = 0;
+        for (auto it = doc["plugins"].begin(); it != doc["plugins"].end() && seen < 256; ++it, ++seen)
+            if (it.value().is_boolean() && !it.key().empty() && it.key().size() <= 48 && it.key().find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos) out.plugins[it.key()] = it.value().get<bool>();
     }
     for (const djson::View& it : j["user_muted"].items(512))
         if (it.isString() && djson::isSafeId(it.asString(djson::kMaxId))) out.setMutedFor(it.asString(djson::kMaxId), true);
@@ -140,14 +155,29 @@ bool saveSettings(const std::string& path, const Settings& s) {
     j["sound_notification"] = s.soundNotification;
     j["sound_ringtone"] = s.soundRingtone;
     j["echo_cancel"] = s.echoCancel;
+    j["bad_network"] = s.badNetwork;
     j["receive_video"] = s.receiveVideo;
     j["allow_plaintext_token"] = s.allowPlaintextToken;
     j["mark_read_on_discord"] = s.markReadOnDiscord;
+    j["led_message"] = s.ledMessage;
+    j["led_call"] = s.ledCall;
+    j["led_message_preset"] = s.ledMessagePreset;
+    j["led_call_preset"] = s.ledCallPreset;
+    j["led_hw_arg"] = s.ledHw.arg;
+    j["led_hw_steady"] = s.ledHw.pattern[0];
+    j["led_hw_pulse"] = s.ledHw.pattern[1];
+    j["led_hw_fast"] = s.ledHw.pattern[2];
+    j["led_custom"] = led::serialize(s.ledCustom);
     j["theme"] = themeJson(s.theme);
     j["sound_volume"] = s.soundVolume;
     j["mic_volume"] = s.micVolume;
     j["output_volume"] = s.outputVolume;
     Json uv = Json::object();
+    {
+        djson::Json pl = djson::Json::object();
+        for (const auto& kv : s.plugins) pl[kv.first] = kv.second;
+        j["plugins"] = std::move(pl);
+    }
     for (const auto& kv : s.userVolume) uv[kv.first] = kv.second;
     j["user_volume"] = std::move(uv);
     Json um = Json::array();

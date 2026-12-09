@@ -64,6 +64,11 @@ std::string emojiUrl(const Emoji& e, int size) {
     return g_emojiBase + twemojiName(e.name) + ".png";
 }
 
+std::string stickerUrl(const Emoji& s, int size) {
+    if (!s.isSticker() || s.id.empty()) return "";
+    return "https://media.discordapp.net/stickers/" + s.id + (s.stickerFormat == 4 ? ".gif" : ".png") + "?size=" + std::to_string(size);
+}
+
 std::string resized(const std::string& url, int width, int height) {
     if (url.compare(0, 8, "https://") != 0) return "";
     const size_t hostEnd = url.find_first_of("/?", 8);
@@ -81,6 +86,17 @@ std::string resized(const std::string& url, int width, int height) {
     out += out.find('?') == std::string::npos ? "?" : "&";
     out += extra;
     return out;
+}
+
+std::string resizedToFit(const std::string& url, int srcW, int srcH, int maxDim) {
+    if (srcW <= 0 || srcH <= 0) return resized(url, maxDim, 0);
+    const int longest = srcW > srcH ? srcW : srcH;
+    if (longest <= maxDim) return resized(url, srcW, srcH);
+    const double s = (double)maxDim / (double)longest;
+    int w = (int)(srcW * s + 0.5), h = (int)(srcH * s + 0.5);
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    return resized(url, w, h);
 }
 
 } // namespace cdn

@@ -30,6 +30,8 @@ struct Channel {
 struct Emoji {
     std::string id, name;
     bool animated = false;
+    int stickerFormat = 0;   // > 0: this is a sticker, not an emoji (1 PNG, 2 APNG, 4 GIF; Lottie ones are not kept)
+    bool isSticker() const { return stickerFormat > 0; }
     bool isCustom() const { return !id.empty(); }
     // What the reactions URL wants before percent-encoding: "name:id" for custom, the characters for unicode.
     std::string apiKey() const { return isCustom() ? name + ":" + id : name; }
@@ -84,6 +86,8 @@ struct Message {
     std::string timestamp;         // ISO 8601
     int type = 0;                  // 0 default, 19 reply, ... (others are system messages)
     bool edited = false;
+    bool deleted = false;                       // Message logger: it was deleted on Discord, kept here
+    std::vector<std::string> editedFrom;        // Message logger: what it said before each edit (oldest first)
     bool mentionEveryone = false;  // @everyone / @here in the message
     std::string replyToId;
     std::string replyAuthor, replySnippet;
@@ -108,6 +112,7 @@ struct Guild {
     std::string id, name, icon;
     std::vector<Channel> channels;
     std::vector<Emoji> emojis;   // the server's own emoji
+    std::vector<Emoji> stickers; // the server's own stickers (Emoji with stickerFormat set)
     std::vector<std::pair<std::string, VoiceMember>> voiceStates;   // (voice channel id, member) as the server listed them when it sent the guild
 };
 

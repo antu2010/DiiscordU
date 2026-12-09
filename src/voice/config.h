@@ -15,8 +15,10 @@ constexpr int kPlayFrame = kPlayRate * kFrameMs / 1000;       // 960 samples per
 constexpr uint32_t kRtpTicksPerFrame = 48000 * kFrameMs / 1000;   // 960: the RTP timestamp step
 
 constexpr int kMaxSpeakers = 8;                          // people mixed at once (more talk -> the quietest are dropped)
-constexpr int kJitterSlots = 8;                          // packets held per speaker, power of two
-constexpr int kJitterPrefill = 2;                        // frames collected before a speaker starts playing (40 ms)
+constexpr int kJitterSlots = 16;                         // packets held per speaker, power of two
+constexpr int kJitterPrefill = 2;                        // the shallowest a speaker's buffer gets (40 ms); it deepens by itself when frames arrive late
+constexpr int kJitterAdaptMax = 6;                       // ... up to 120 ms on a normal connection (bad connection mode: see Engine::setBadNetwork)
+constexpr int kJitterBadMin = 6, kJitterBadMax = 13;     // bad connection mode: 120 ms at least, up to 260 ms
 constexpr size_t kSlotBytes = 512;                       // one received Opus frame (voice frames are 20-200 bytes)
 constexpr size_t kPacketMax = 1500;                      // a UDP datagram
 constexpr int kOpusPayloadType = 120;

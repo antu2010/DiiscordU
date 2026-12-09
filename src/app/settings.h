@@ -1,5 +1,6 @@
 // Small settings kept in sd:/wiiu/apps/DiiscordU/settings.json.
 #pragma once
+#include "../util/led_pattern.h"
 #include <map>
 #include <string>
 #include <vector>
@@ -22,6 +23,15 @@ struct Settings {
     int micVolume = 100;                    // percent of the microphone signal, 0..300
     int outputVolume = 100;                 // percent of everybody's voice, 0..300
     bool echoCancel = true;
+    // Home button LED (Settings > Home LED).
+    bool ledMessage = true;                 // light it for a message notification
+    int ledMessagePreset = 0;               // led::Preset
+    bool ledCall = true;                    // animate it while a call rings
+    int ledCallPreset = 3;                  // led::FastBlink
+    led::HwConfig ledHw;                    // which numbers the console's LED call is given for steady / pulse / fast (see util/led_pattern.h)
+    led::Pattern ledCustom;                 // what the "Custom" preset plays; empty until the user draws one
+    std::map<std::string, bool> plugins;   // Settings > Plugins: plugin id -> on (a plugin that is not listed is off)
+    bool badNetwork = false;                // bad connection mode: steadier but later sound and video, lighter camera (Voice & Video)
     bool receiveVideo = true;               // cameras and streams in calls (the console decodes H.264 in hardware)
     // Account storage (Settings > Account). Off: when the console OTP cannot be read, the token lives in RAM for this session only.
     // On: it is written to sd:/diiscordu/auth.json as PLAIN TEXT instead (see auth/token_storage.h).

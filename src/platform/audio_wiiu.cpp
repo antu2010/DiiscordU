@@ -103,7 +103,7 @@ private:
         if (MICOpen(micHandle_) != MIC_ERROR_OK) { dcu::logf("[Audio] MICOpen failed"); MICUninit(micHandle_); return false; }
         micOpen_ = true;
         micRun_ = true;
-        if (!micThread_.start(&WiiUAudio::micEntry, this, 64 * 1024)) { micRun_ = false; return false; }
+        if (!micThread_.start(&WiiUAudio::micEntry, this, 64 * 1024, 14)) { micRun_ = false; return false; }
         return true;
     }
 

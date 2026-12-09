@@ -1,5 +1,7 @@
 // Receiving video: SPS parsing, RTP (RFC 6184) -> whole frames with real x264 streams, loss / reordering handling, NV12 -> RGBA,
 // and the Receiver (decode thread, backlog, keyframe requests) with a fake decoder.
+#include <chrono>
+#include <thread>
 #include "check.h"
 
 #include <algorithm>
@@ -502,6 +504,33 @@ int main() {
         for (const Pkt& p : packetize(ausA, seq, ts, 1200)) rx.onRtp(p.seq, p.ts, p.marker, p.payload.data(), p.payload.size());
         CHECK(waitFor([&] { return rx.stats().decoded > before; }));
         rx.stop();
+    }
+    {   // playout: frames that arrive in one burst are held for the cushion, then decoded; switching it off releases them at once
+        const auto ausA = accessUnits(kVideoA, sizeof(kVideoA));
+        int opens = 0, decodes = 0;
+        Receiver::Config cfg;
+        cfg.decoder = [&] { return std::unique_ptr<IDecoder>(new FakeDecoder(&opens, &decodes, 0, false, false)); };
+        cfg.playoutMs = 400;
+        Receiver rx(cfg);
+        CHECK(rx.start());
+        uint16_t seq = 0;
+        uint32_t ts = 0;
+        for (const Pkt& p : packetize(ausA, seq, ts, 1200)) rx.onRtp(p.seq, p.ts, p.marker, p.payload.data(), p.payload.size());
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        CHECK_EQ(rx.stats().decoded, (uint64_t)0);                    // still held
+        CHECK(waitFor([&] { return rx.stats().decoded >= ausA.size(); }));   // played out after the cushion
+        rx.stop();
+        Receiver::Config c2 = cfg;
+        c2.playoutMs = 5000;
+        Receiver r2(c2);
+        CHECK(r2.start());
+        seq = 0; ts = 0;
+        for (const Pkt& p : packetize(ausA, seq, ts, 1200)) r2.onRtp(p.seq, p.ts, p.marker, p.payload.data(), p.payload.size());
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        CHECK_EQ(r2.stats().decoded, (uint64_t)0);
+        r2.setPlayoutMs(0);                                           // the bad connection mode was turned off: nothing waits any more
+        CHECK(waitFor([&] { return r2.stats().decoded >= ausA.size(); }));
+        r2.stop();
     }
     {   // no decoder on this platform
         const auto ausA = accessUnits(kVideoA, sizeof(kVideoA));

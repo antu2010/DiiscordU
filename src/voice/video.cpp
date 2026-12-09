@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <deque>
 
 #include "../net/net_time.h"
 
@@ -391,14 +392,14 @@ void nv12ToRgba(const Nv12& in, int scale, Picture& out) {
 // Receiver
 // ====================================================================================================================
 
-Receiver::Receiver(const Config& cfg) : cfg_(cfg) {}
+Receiver::Receiver(const Config& cfg) : cfg_(cfg) { playoutMs_ = cfg.playoutMs; }
 
 Receiver::~Receiver() { stop(); }
 
 bool Receiver::start() {
     if (running_) return true;
     running_ = true;
-    if (!thread_.start(&Receiver::threadMain, this, 256 * 1024)) {
+    if (!thread_.start(&Receiver::threadMain, this, 256 * 1024, 24)) {
         running_ = false;
         std::lock_guard<std::mutex> l(pmu_);
         status_ = "could not start the video thread";
@@ -554,6 +555,11 @@ void Receiver::run() {
     std::vector<uint8_t> clear;
     std::vector<Raw> batch;
     std::vector<H264Depacketizer::Frame> frames;
+    struct Paced { H264Depacketizer::Frame f; int64_t sched; };
+    std::deque<Paced> pend;
+    bool clockSet = false;
+    uint32_t ts0 = 0;
+    int64_t baseMs = 0;
     while (running_) {
         batch.clear();
         {
@@ -578,11 +584,42 @@ void Receiver::run() {
             stats_.rtp = depack_.stats();
             if (!nk.empty() && nacks_.size() < 256) nacks_.insert(nacks_.end(), nk.begin(), nk.end());
         }
+        // Playout: frames come out of the network in bursts (a whole frame or two at once, then nothing for a while). Showing them as
+        // they come looks like stutter, so each is held until its place in the sender's rhythm (RTP clock, 90 kHz) plus a cushion.
+        // A frame that arrives later than its place pushes the whole schedule back; a schedule that ran far ahead eases back.
+        const int playout = playoutMs_.load();
         bool decodedOk = false;
-        for (H264Depacketizer::Frame& f : frames) decodedOk = handleFrame(f, dec, decW, decH, pic, clear);
+        bool anyDecoded = false;
+        if (playout <= 0) {
+            for (Paced& p : pend) { decodedOk = handleFrame(p.f, dec, decW, decH, pic, clear); anyDecoded = true; }
+            pend.clear();
+            clockSet = false;
+            for (H264Depacketizer::Frame& f : frames) { decodedOk = handleFrame(f, dec, decW, decH, pic, clear); anyDecoded = true; }
+        } else {
+            for (H264Depacketizer::Frame& f : frames) {
+                const int64_t offs = clockSet ? (int64_t)(int32_t)(f.timestamp - ts0) / 90 : 0;
+                if (!clockSet || offs < -1000 || offs > 600000) {   // the first frame, or the sender's clock jumped
+                    clockSet = true;
+                    ts0 = f.timestamp;
+                    baseMs = now + playout;
+                }
+                const int64_t o = (int64_t)(int32_t)(f.timestamp - ts0) / 90;
+                int64_t sched = baseMs + o;
+                if (now > sched) { baseMs += now - sched; sched = now; }                          // late: the schedule moves back
+                else if (sched - now > playout + 60) baseMs -= (sched - now - playout) / 8 + 1;   // running ahead: ease back
+                if (!pend.empty() && sched < pend.back().sched) sched = pend.back().sched;       // never out of order
+                pend.push_back(Paced{std::move(f), sched});
+            }
+            if (pend.size() > 90) { baseMs = now; for (Paced& p : pend) p.sched = now; }          // far too much waiting: catch up at once
+            while (!pend.empty() && now >= pend.front().sched) {
+                decodedOk = handleFrame(pend.front().f, dec, decW, decH, pic, clear);
+                anyDecoded = true;
+                pend.pop_front();
+            }
+        }
         if (depack_.wantsKeyframe()) needsKey_ = true;
         else if (decodedOk) needsKey_ = false;   // the last frame decoded: what was missing is back
-        if (batch.empty() && frames.empty()) nettime::sleepMs(3);
+        if (batch.empty() && !anyDecoded) nettime::sleepMs(pend.empty() ? 3 : 2);
     }
 }
 

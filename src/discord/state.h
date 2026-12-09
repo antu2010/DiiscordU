@@ -3,12 +3,14 @@
 // are parsed OFF the lock (parseReady) and swapped in with applyReady(), so the UI never waits for a parse.
 #pragma once
 #include <functional>
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "../plugins/plugin.h"
 #include "model.h"
 #include "parse.h"
 
@@ -44,6 +46,9 @@ public:
     void addLocalMessage(Message m); // a message we sent, shown at once (the gateway echo is then ignored)
     void replaceMessage(const Message& m);                                   // an edited message (the REST answer)
     void removeMessage(const std::string& channelId, const std::string& messageId);
+    // Plugins: when one of them keeps deleted messages, a message deleted by somebody else stays in the list marked `deleted`, and an
+    // edited one keeps what it said before. (Not owned; set once at start-up.)
+    void setPlugins(const plugins::Registry* r) { plugins_ = r; }
     // Our own reaction, shown before the server confirms it (its echo through the gateway is then ignored). true if it changed anything.
     bool applyReactionLocal(const std::string& channelId, const std::string& messageId, const Emoji& e, bool add);
     // The channel the user is looking at: messages arriving there are not "unread".
@@ -89,6 +94,8 @@ public:
     bool hasUnreadSince(const std::string& channelId, std::string& ack) const;
 
 private:
+    const plugins::Registry* plugins_ = nullptr;
+    bool logging() const { return plugins_ && plugins_->keepDeletedMessages(); }
     Channel* mutableChannel(const std::string& id);
     // Rebuilds m.text so <#id> channel links show the channel's name (names are only known here). Caller holds the lock.
     void resolveNames(Message& m) const;

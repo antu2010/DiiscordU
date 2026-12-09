@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include <set>
 #include <cstdio>
 
 #include <algorithm>
@@ -47,7 +48,11 @@ static ImageCache::Config imageConfig(int startDelayMs) {
     return c;
 }
 
-App::App(const Config& cfg) : cfg_(cfg), images_(imageConfig(cfg.imageStartDelayMs)) {}
+App::App(const Config& cfg) : cfg_(cfg), images_(imageConfig(cfg.imageStartDelayMs)) {
+    plugins::registerBuiltins(plugins_);
+    api_.setPlugins(&plugins_);
+    state_.setPlugins(&plugins_);
+}
 
 App::~App() { stop(); }
 
@@ -148,6 +153,7 @@ void App::start() {
         loadSettings(cfg_.dataDir + "/settings.json", settings_);
         dcu::logf("settings: console icon on the profile is %s", settings_.showPresence ? "on" : "off");
     }
+    applyPlugins();
     std::string token;
     {
         std::lock_guard<std::mutex> l(accMu_);
@@ -381,7 +387,10 @@ void App::gatewayLoop() {
             if (ra->finished()) {
                 const bool expired = ra->state() == auth::RemoteAuth::State::Failed && ra->error() == "the QR code expired";
                 const bool failed = ra->state() == auth::RemoteAuth::State::Failed;
-                const std::string why = ra->error().empty() ? raWs->lastError() : ra->error();
+                std::string why = ra->error().empty() ? raWs->lastError() : ra->error();
+                // "could not reach Discord's QR login service" hides the real reason (e.g. "the server refused the websocket upgrade (HTTP 400)")
+                if (failed && !ra->error().empty() && !raWs->lastError().empty() && ra->error() != "the QR code expired") why += " - " + raWs->lastError();
+                if (failed) dcu::logf("QR sign-in failed: %s", why.c_str());
                 const bool gotTicket = ra->state() == auth::RemoteAuth::State::GotTicket;
                 ra.reset();
                 raWs.reset();
@@ -689,6 +698,7 @@ void App::prepareQrKey() {
         if (qrKey_.loadPrivateDer((const unsigned char*)der.data(), der.size(), err)) {
             dcu::logf("QR key: the one from the SD card (qr_key.der)");
             qrKeyReady_ = true;
+            logQrKeySelfTest();
             return;
         }
         dcu::logf("QR key: qr_key.der is unusable (%s), using the built-in key", err.c_str());
@@ -701,9 +711,16 @@ void App::prepareQrKey() {
     }
     dcu::logf("QR key: the built-in key");
     qrKeyReady_ = true;
+    logQrKeySelfTest();
 }
 
 // REST thread: the ticket from the phone becomes the account token.
+void App::logQrKeySelfTest() {
+    std::string info;
+    const bool ok = qrKey_.selfTest(info);
+    dcu::logf("QR key self-test: %s (%s)", ok ? "ok" : "FAILED", info.c_str());
+}
+
 void App::exchangeQrTicket(const std::string& ticket) {
     loginBusy_ = true;
     djson::Json o = djson::Json::object();
@@ -717,10 +734,21 @@ void App::exchangeQrTicket(const std::string& ticket) {
         djson::Json j;
         if (djson::parse(r.body, j, djson::kMaxSmallPayload)) {
             const std::string enc = djson::View(j).str("encrypted_token", 8 * 1024);
-            if (!enc.empty() && !qrKey_.decryptBase64(enc, token, err)) token.clear();
+            if (enc.empty()) err = "Discord's answer held no token";
+            else if (!qrKey_.decryptBase64(enc, token, err)) { token.clear(); err = "final step, " + err; }
         }
     } else {
         err = r.error;
+        // A bare "HTTP 400" tells nobody anything: say what Discord sent (an error answer carries no token) and name the usual causes.
+        std::string snippet = r.body.substr(0, 300);
+        for (char& c : snippet) if (c == '\n' || c == '\r') c = ' ';
+        dcu::logf("QR ticket exchange: HTTP %d, answer: %s", r.status, snippet.c_str());
+        djson::Json ej;
+        if (djson::parse(r.body, ej, djson::kMaxSmallPayload) && djson::View(ej)["captcha_key"].valid()) {
+            err = "Discord wants a captcha for this sign-in, which a Wii U cannot show. Try again in a few minutes, or sign in with a token.";
+        } else if (r.status == 400 && (err.empty() || err.compare(0, 5, "HTTP ") == 0)) {
+            err = "Discord refused the QR ticket (HTTP 400). Scan the code again and approve it right away; if it keeps happening, sign in with a token.";
+        }
     }
     if (token.empty() || cancel_ || !qrWanted_) {
         dcu::logf("QR ticket exchange failed: %s", err.empty() ? "no token in the answer" : err.c_str());
@@ -835,7 +863,20 @@ void App::loadOlder(const std::string& id) {
     });
 }
 
-void App::sendMessage(const std::string& id, const std::string& text, const std::string& replyTo) {
+plugins::OutgoingContext App::outgoingContext(const std::string& channelId, bool isReply) {
+    plugins::OutgoingContext ctx;
+    ctx.channelId = channelId;
+    ctx.isReply = isReply;
+    std::lock_guard<std::mutex> l(state_.mutex());
+    const discord::Channel* c = state_.channel(channelId);
+    ctx.isDm = c ? c->isDm() : true;
+    if (c && !c->isDm())
+        if (const discord::Guild* g = state_.guild(c->guildId)) for (const discord::Emoji& e : g->emojis) ctx.usableEmojiIds.insert(e.id);
+    return ctx;
+}
+
+void App::sendMessage(const std::string& id, const std::string& textIn, const std::string& replyTo) {
+    const std::string text = plugins_.outgoingText(outgoingContext(id, !replyTo.empty()), textIn);   // plugins may rewrite the text
     post([this, id, text, replyTo] {
         discord::Message created;
         std::string err;
@@ -928,7 +969,8 @@ void App::discardPhoto() {
     if (photo_.state != ui::PhotoState::Working) photo_ = ui::PhotoInfo();
 }
 
-void App::sendPicture(const std::string& channelId, const std::string& path, const std::string& caption, const std::string& replyTo) {
+void App::sendPicture(const std::string& channelId, const std::string& path, const std::string& captionIn, const std::string& replyTo) {
+    const std::string caption = captionIn.empty() ? captionIn : plugins_.outgoingText(outgoingContext(channelId, !replyTo.empty()), captionIn);
     if (!pictureAllowed(path)) { pushError("That picture cannot be sent"); return; }
     const bool ownPhoto = path.compare(0, cfg_.dataDir.size() + 7, cfg_.dataDir + "/photo_") == 0;   // only the file we made is ever deleted
     post([this, channelId, path, caption, replyTo, ownPhoto] {
@@ -987,6 +1029,7 @@ void App::deleteMessage(const std::string& channelId, const std::string& message
 }
 
 void App::sendTyping(const std::string& channelId) {
+    if (!plugins_.allowTyping()) return;   // a plugin (silent typing) keeps it to ourselves
     const long long now = nettime::nowMs();
     long long& last = lastTypingSent_[channelId];
     if (last != 0 && now - last < 8000) return;   // Discord keeps "typing" for ~10 s: no need to repeat sooner
@@ -1152,6 +1195,15 @@ std::string App::cameraStatus() { return voice_ ? voice_->cameraStatus() : std::
 
 // Mic and output volume, echo cancelling and everybody's own volume. Called right after a join (the settings have to be in place for
 // the first packet) and whenever one of them changes during a call.
+void App::applyPlugins() {
+    std::map<std::string, bool> on;
+    {
+        std::lock_guard<std::mutex> sl(setMu_);
+        on = settings_.plugins;
+    }
+    plugins_.restore(on);
+}
+
 void App::applyVoicePrefs() {
     if (!voice_) return;
     Settings snap;
@@ -1163,6 +1215,8 @@ void App::applyVoicePrefs() {
     e.setMicGainPercent(snap.micVolume);
     e.setMasterVolumePercent(snap.outputVolume);
     e.setEchoCancel(snap.echoCancel);
+    voice_->setBadNetwork(snap.badNetwork);
+    if (stream_) stream_->setBadNetwork(snap.badNetwork);
     for (const auto& kv : snap.userVolume) voice_->setUserGain(kv.first, kv.second, snap.mutedFor(kv.first));
     for (const std::string& u : snap.userMuted) voice_->setUserGain(u, snap.volumeOf(u), true);
 }
@@ -1217,8 +1271,16 @@ ui::Prefs App::prefs() {
     p.outputVolume = settings_.outputVolume;
     p.echoCancel = settings_.echoCancel;
     p.receiveVideo = settings_.receiveVideo;
+    p.badNetwork = settings_.badNetwork;
+    p.plugins = settings_.plugins;
     p.allowPlaintextToken = settings_.allowPlaintextToken;
     p.markReadOnDiscord = settings_.markReadOnDiscord;
+    p.ledMessage = settings_.ledMessage;
+    p.ledMessagePreset = settings_.ledMessagePreset;
+    p.ledCall = settings_.ledCall;
+    p.ledCallPreset = settings_.ledCallPreset;
+    p.ledHw = settings_.ledHw;
+    p.ledCustom = settings_.ledCustom;
     return p;
 }
 
@@ -1234,9 +1296,18 @@ void App::setPrefs(const ui::Prefs& p) {
         settings_.outputVolume = std::max(0, std::min(300, p.outputVolume));
         settings_.echoCancel = p.echoCancel;
         settings_.receiveVideo = p.receiveVideo;
+        settings_.badNetwork = p.badNetwork;
+        settings_.plugins = p.plugins;
         plaintextChanged = settings_.allowPlaintextToken != p.allowPlaintextToken;
         settings_.allowPlaintextToken = p.allowPlaintextToken;
         settings_.markReadOnDiscord = p.markReadOnDiscord;
+        settings_.ledMessage = p.ledMessage;
+        settings_.ledMessagePreset = std::max(0, std::min(led::kPresetCount - 1, p.ledMessagePreset));
+        settings_.ledHw.arg = std::max(0, std::min(1, p.ledHw.arg));
+        for (int k = 0; k < 3; k++) settings_.ledHw.pattern[k] = std::max(0, std::min(led::kHwPatternMax, p.ledHw.pattern[k]));
+        settings_.ledCall = p.ledCall;
+        settings_.ledCallPreset = std::max(0, std::min(led::kPresetCount - 1, p.ledCallPreset));
+        settings_.ledCustom = led::clamped(p.ledCustom);
     }
     if (plaintextChanged) {
         // Turning the opt-in on writes the login out now; turning it off wipes the plain-text copy.
@@ -1249,8 +1320,17 @@ void App::setPrefs(const ui::Prefs& p) {
     }
     if (sfx_) sfx_->setVolume(p.soundVolume);
     applyVoicePrefs();
+    applyPlugins();
     markSettingsDirty();
 }
+
+void App::userActive() { homeLed_.acknowledge(nettime::nowMs()); }
+
+void App::ledPreview(const led::Pattern& p) { homeLed_.preview(p, nettime::nowMs(), 4000); }
+
+void App::ledPreviewPreset(int preset) { homeLed_.previewPreset(preset, nettime::nowMs(), 4000); }
+
+void App::ledShutdown() { homeLed_.shutdown(); }
 
 void App::testSound(bool ringtone) {
     if (!sfx_ || callGuardFrames_ > 0) return;
@@ -1305,6 +1385,7 @@ void App::maybeNotify(const discord::Change& c) {
         notices_.push_back(n);
     }
     dingRequests_++;
+    ledNotifies_++;
 }
 
 // UI thread, once a frame: the ringtone follows what is ringing, a ding plays when one was asked for, the speakers are let go of when
@@ -1344,6 +1425,34 @@ void App::sfxPump() {
             }
         }
         for (const std::string& id : due) sendAcks(state_.markRead(id));
+    }
+    {   // the Home button LED
+        if (!ledSinkSet_ && ledFn) { homeLed_.setSink(ledFn); ledSinkSet_ = true; }
+        LedConfig lc;
+        int mode;
+        led::HwConfig ledHw;
+        {
+            std::lock_guard<std::mutex> sl(setMu_);
+            lc.message = settings_.ledMessage;
+            lc.messagePreset = settings_.ledMessagePreset;
+            lc.call = settings_.ledCall;
+            lc.callPreset = settings_.ledCallPreset;
+            lc.custom = settings_.ledCustom;
+            mode = settings_.statusMode;
+            ledHw = settings_.ledHw;
+        }
+        if (ledHwFn) ledHwFn(ledHw);
+        homeLed_.setConfig(lc);
+        const long long now = nettime::nowMs();
+        const bool dnd = discord::normalizeStatus(mode) == discord::MyStatus::DoNotDisturb;
+        if (ledNotifies_.exchange(0) > 0 && !dnd) homeLed_.notify(now);
+        bool ringing;
+        {
+            std::lock_guard<std::mutex> l(callMu_);
+            ringing = incoming_.ringing();
+        }
+        ringing = ringing && !(voice_ && voice_->inCall());
+        homeLed_.update(now, ringing, dnd);
     }
     int left = settingsDirtyFrames_.load();
     if (left > 0 && settingsDirtyFrames_.compare_exchange_strong(left, left - 1) && left == 1) saveSettings();
@@ -1504,6 +1613,7 @@ void App::initStream() {
     stream_.reset(new voice::VoiceClient(h));   // no audio device, no gateway: it only receives video
     stream_->setVideoEnabled(true);
     stream_->setVideoMaxWidth(640);
+    { std::lock_guard<std::mutex> sl(setMu_); stream_->setBadNetwork(settings_.badNetwork); }
 }
 
 // Gateway thread: both answers are in, open the stream connection (on the REST thread: connecting blocks).

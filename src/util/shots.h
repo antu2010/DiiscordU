@@ -16,7 +16,7 @@ struct ShotInfo {
 constexpr long long kMaxUploadBytes = 8LL * 1024 * 1024;    // Discord's smallest upload limit for an account without Nitro is 10 MB (8 MB before 2024)
 
 bool hasPictureExtension(const std::string& name);          // .jpg .jpeg .png, any case
-// The pictures in `dir` and one level of folders below it, newest first, at most `maxItems`. Files bigger than kMaxUploadBytes and
+// The pictures in `dir` and up to four levels of folders below it, newest first, at most `maxItems`. Files bigger than kMaxUploadBytes and
 // empty files are left out. A missing folder gives an empty list.
 std::vector<ShotInfo> listScreenshots(const std::string& dir, size_t maxItems);
 

@@ -23,6 +23,8 @@ Message parseMessage(djson::View j);
 VoiceMember parseVoiceMember(djson::View j, std::string* channelId);
 // Accepts both the classic guild object and the "properties"-nested form (client state v2).
 Guild parseGuild(djson::View j);
+// Fills `out` from a "stickers" array (the kinds that can be shown as a picture).
+void parseStickers(djson::View arr, std::vector<Emoji>& out);
 
 // <@123> -> @name, <#123> -> #name, <:wave:123> -> :wave:, <@&123> -> @role. `lookupUser` / `lookupChannel` may be
 // empty. Unknown ids keep a short readable form.

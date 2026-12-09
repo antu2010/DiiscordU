@@ -249,6 +249,51 @@ int main() {
         CHECK_EQ(k.held(), 1);
     }
 
+    // ---- adaptive depth: a frame that arrives after its turn deepens the buffer; a burst is trimmed; bad connection mode starts deeper
+    {
+        Jitter j;
+        const uint8_t* d = nullptr;
+        size_t n = 0;
+        uint8_t f[4] = {9, 9, 9, 9};
+        CHECK_EQ(j.depth(), kJitterPrefill);
+        j.push(1, f, 4); j.push(2, f, 4);
+        CHECK_EQ(j.pop(&d, &n), (int)Jitter::Frame);                     // 1
+        j.push(4, f, 4);
+        CHECK_EQ(j.pop(&d, &n), (int)Jitter::Frame);                     // 2
+        CHECK_EQ(j.pop(&d, &n), (int)Jitter::Lost);                      // 3 has not come
+        j.push(3, f, 4);                                                  // ... and now it does: too late
+        CHECK_EQ(j.late(), 1u);
+        CHECK_EQ(j.depth(), kJitterPrefill + 1);                         // so wait one frame longer next time
+        // the next frame after a lost one is available for in-band recovery
+        Jitter r;
+        r.push(10, f, 4); r.push(12, f, 4); r.push(13, f, 4);
+        CHECK_EQ(r.pop(&d, &n), (int)Jitter::Frame);                     // 10
+        CHECK_EQ(r.pop(&d, &n), (int)Jitter::Lost);                      // 11
+        const uint8_t* nd = nullptr; size_t nl = 0;
+        CHECK(r.peekNext(&nd, &nl));                                     // 12 is here
+        // a burst deeper than the cushion is trimmed down
+        Jitter b;
+        for (uint16_t s = 0; s < 12; s++) b.push(s, f, 4);
+        CHECK_EQ(b.pop(&d, &n), (int)Jitter::Frame);
+        CHECK(b.held() <= kJitterPrefill + 2);
+        CHECK(b.skipped() > 0);
+        // bad connection mode: the floor is high, so nothing plays until the cushion is there
+        Jitter g;
+        g.setLimits(kJitterBadMin, kJitterBadMax);
+        for (uint16_t s = 0; s < kJitterBadMin - 1; s++) g.push(s, f, 4);
+        CHECK_EQ(g.pop(&d, &n), (int)Jitter::Nothing);
+        g.push(kJitterBadMin - 1, f, 4);
+        CHECK_EQ(g.pop(&d, &n), (int)Jitter::Frame);
+        // the depth shrinks again after a long quiet stretch
+        Jitter q;
+        q.push(0, f, 4); q.push(1, f, 4);
+        q.pop(&d, &n); q.pop(&d, &n); q.pop(&d, &n); q.pop(&d, &n); q.push(2, f, 4);   // run dry once (deepens)
+        const int deepened = q.depth();
+        uint16_t sq = 100;
+        for (int i = 0; i < 2000; i++) { q.push(sq++, f, 4); q.push(sq++, f, 4); q.pop(&d, &n); q.pop(&d, &n); }
+        CHECK(q.depth() <= deepened);
+    }
+
     // ---- protocol messages
     {
         CHECK_STR(voice::proto::gatewayUrl("voice-1.test:2048").c_str(), "wss://voice-1.test:2048/?v=8");

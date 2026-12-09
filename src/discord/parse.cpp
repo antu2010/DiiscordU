@@ -297,6 +297,19 @@ VoiceMember parseVoiceMember(View j, std::string* channelId) {
     return m;
 }
 
+void parseStickers(View arr, std::vector<Emoji>& out) {
+    out.clear();
+    for (const View& it : arr.items(kMaxEmojis)) {
+        Emoji e;
+        e.id = id(it, "id");
+        e.name = name(it, "name");
+        e.stickerFormat = it.integer("format_type");
+        if (e.id.empty() || e.name.empty() || (e.stickerFormat != 1 && e.stickerFormat != 2 && e.stickerFormat != 4)) continue;   // Lottie cannot be shown as a picture
+        e.animated = e.stickerFormat != 1;
+        out.push_back(e);
+    }
+}
+
 Guild parseGuild(View j) {
     Guild g;
     g.id = id(j, "id");
@@ -315,6 +328,7 @@ Guild parseGuild(View j) {
         Emoji e = parseEmoji(it);
         if (!e.id.empty() && !e.name.empty() && !it["available"].isFalse()) g.emojis.push_back(e);
     }
+    parseStickers(j["stickers"], g.stickers);
     return g;
 }
 

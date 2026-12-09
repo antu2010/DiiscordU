@@ -119,9 +119,9 @@ run_dave test_voice_client "$HERE/test_voice_client.cpp" "$SRC/voice/video.cpp" 
 run_dave test_dave_video "$HERE/test_dave_video.cpp" "$SRC/voice/video.cpp" "$SRC/util/log.cpp"
 run test_voice      "$HERE/test_voice.cpp" "$SRC/voice/rate_converter.cpp" "$SRC/voice/rtp.cpp" "$SRC/voice/voice_proto.cpp"
 run test_emoji      "$HERE/test_emoji.cpp" "$SRC/discord/cdn.cpp" "$SRC/discord/presence.cpp"
-LOGIC_SRC="$SRC/app/settings.cpp $SRC/util/photo.cpp $SRC/util/shots.cpp $SRC/util/image_decode.cpp $SRC/app/image_cache.cpp $SRC/discord/gateway.cpp $(ls "$SRC"/discord/*.cpp "$SRC"/auth/*.cpp 2>/dev/null | grep -v gateway.cpp | tr '\n' ' ')"
+LOGIC_SRC="$SRC/ui/markdown.cpp $SRC/util/led_pattern.cpp $SRC/app/home_led.cpp $SRC/plugins/plugins.cpp $SRC/plugins/registry.cpp $SRC/plugins/builtin.cpp $SRC/app/settings.cpp $SRC/util/photo.cpp $SRC/util/shots.cpp $SRC/util/image_decode.cpp $SRC/app/image_cache.cpp $SRC/discord/gateway.cpp $(ls "$SRC"/discord/*.cpp "$SRC"/auth/*.cpp 2>/dev/null | grep -v gateway.cpp | tr '\n' ' ')"
 NET_SRC="$SRC/util/log.cpp $SRC/net/http.cpp $SRC/net/ws_client.cpp $SRC/net/ws_frame.cpp $SRC/net/secure_conn.cpp $SRC/net/tcp.cpp $SRC/net/resolver.cpp $SRC/net/tls_conn.cpp $SRC/net/tls_roots.cpp $SRC/net/dns_client.cpp"
-for name in test_model test_auth test_json_safe test_token_storage test_rate_limit; do
+for name in test_markdown test_led test_plugins test_model test_auth test_json_safe test_token_storage test_rate_limit; do
     [ -f "$HERE/$name.cpp" ] || continue
     run "$name" "$HERE/$name.cpp" $LOGIC_SRC $NET_SRC
 done
@@ -188,7 +188,7 @@ if [ -f "$HERE/test_ui.cpp" ] && want test_ui; then
         done
         ar rcs "$OUT/libimgui.a" "$OUT"/i_*.o
     fi
-    if $CXX $CXXFLAGS -I"$IMGUI" "$HERE/test_ui.cpp" "$SRC"/ui/app_ui.cpp "$SRC"/ui/desktop_ui.cpp "$SRC"/ui/settings_ui.cpp "$SRC"/ui/tv_ui.cpp "$SRC"/ui/call_ui.cpp "$SRC"/ui/theme_ui.cpp "$SRC"/ui/profile_ui.cpp "$SRC"/ui/attach_ui.cpp "$SRC"/ui/dsn.cpp "$SRC"/ui/fonts.cpp "$SRC"/auth/qr_code.cpp "$SRC"/util/log.cpp "$SRC"/discord/state.cpp "$SRC"/discord/parse.cpp "$SRC"/discord/cdn.cpp "$SRC"/discord/emoji_data.cpp "$SRC"/discord/presence.cpp "$SRC"/app/settings.cpp \
+    if $CXX $CXXFLAGS -I"$IMGUI" "$HERE/test_ui.cpp" "$SRC"/ui/app_ui.cpp "$SRC"/ui/desktop_ui.cpp "$SRC"/ui/settings_ui.cpp "$SRC"/ui/tv_ui.cpp "$SRC"/ui/call_ui.cpp "$SRC"/ui/theme_ui.cpp "$SRC"/ui/led_ui.cpp "$SRC"/util/led_pattern.cpp "$SRC"/app/home_led.cpp  "$SRC"/ui/profile_ui.cpp "$SRC"/ui/attach_ui.cpp "$SRC"/ui/dsn.cpp "$SRC"/ui/markdown.cpp "$SRC"/ui/fonts.cpp "$SRC"/auth/qr_code.cpp "$SRC"/util/log.cpp "$SRC"/discord/state.cpp "$SRC"/discord/parse.cpp "$SRC"/discord/cdn.cpp "$SRC"/discord/emoji_data.cpp "$SRC"/discord/presence.cpp "$SRC"/plugins/plugins.cpp "$SRC"/plugins/registry.cpp "$SRC"/plugins/builtin.cpp "$SRC"/app/settings.cpp \
             -o "$OUT/test_ui" "$OUT/libimgui.a" $LIBS 2>"$OUT/test_ui.build.log"; then
         mkdir -p "${DCU_UI_PREVIEW:-/dev/null}" 2>/dev/null
         "$OUT/test_ui" $FONT || status=1

@@ -12,7 +12,9 @@
 
 namespace voice {
 
-namespace { constexpr uint32_t kStreamSsrcSalt = 0x57E4A11Bu; }
+namespace { constexpr int kPlayoutMs = 60, kPlayoutBadMs = 250;   // video held back so it plays at the sender's rhythm (normal / bad connection mode)
+constexpr int kMediaPriority = 14;   // above the UI (16) and the workers (20): the call's audio must not wait for a frame
+constexpr uint32_t kStreamSsrcSalt = 0x57E4A11Bu; }
 
 namespace {
 constexpr int kJoinTimeoutMs = 20000;
@@ -510,7 +512,7 @@ void VoiceClient::onSessionDescription(const std::string& json) {
     sentSpeaking_ = false;
     wantSpeaking_ = false;
     mediaReady_ = true;
-    if (!media_.start(&VoiceClient::mediaEntry, this, kMediaStackBytes)) { fail("could not start the audio thread"); return; }
+    if (!media_.start(&VoiceClient::mediaEntry, this, kMediaStackBytes, kMediaPriority)) { fail("could not start the audio thread"); return; }
     {
         std::lock_guard<std::mutex> l(mu_);
         activeSince_ = hooks_.nowMs();
@@ -699,6 +701,13 @@ void VoiceClient::handleRtp(const uint8_t* pkt, size_t len, uint32_t nowMs) {
     Engine::instance().pushPacket(h.ssrc, h.seq, media, mlen, nowMs);
     Engine::instance().setSpeakerGain(h.ssrc, gainQ8);   // after the push: that is what creates the speaker the first time
     ++rxQueued_;
+}
+
+void VoiceClient::setBadNetwork(bool on) {
+    badNet_ = on;
+    Engine::instance().setBadNetwork(on);
+    std::lock_guard<std::mutex> vl(videoMu_);
+    for (auto& kv : receivers_) kv.second.rx->setPlayoutMs(on ? kPlayoutBadMs : kPlayoutMs);
 }
 
 void VoiceClient::mediaMain() {
@@ -946,6 +955,7 @@ void VoiceClient::syncReceivers(int64_t now) {
         video::Receiver::Config cfg;
         cfg.decoder = &video::makePlatformDecoder;
         cfg.maxWidth = videoMaxWidth_;
+        cfg.playoutMs = badNet_.load() ? kPlayoutBadMs : kPlayoutMs;
         cfg.log = [this](const std::string& s) { log(s); };
         if (daveVersion_ != 0) {
             const std::string user = w.user;
@@ -1053,7 +1063,7 @@ void VoiceClient::startCamera() {
     }
     video::VideoSender::Config vc;
     vc.encoder = [] { return video::makePlatformEncoder(); };
-    vc.width = camCfg_.width; vc.height = camCfg_.height; vc.fps = camCfg_.fps; vc.bitrateKbps = camCfg_.bitrateKbps;
+    vc.width = camCfg_.width; vc.height = camCfg_.height; vc.fps = badNet_.load() ? std::min(camCfg_.fps, 15) : camCfg_.fps; vc.bitrateKbps = badNet_.load() ? std::min(camCfg_.bitrateKbps, 150) : camCfg_.bitrateKbps;
     vc.log = [this](const std::string& m) { log(m); };
     if (daveVersion_ != 0) vc.encrypt = [this, videoSsrc](const uint8_t* in, size_t n, std::vector<uint8_t>& out) { return dave_.encryptVideo(videoSsrc, in, n, out); };
     auto sender = std::make_shared<video::VideoSender>(vc);
@@ -1099,7 +1109,7 @@ void VoiceClient::startCamera() {
     // Discord tracks the camera in two places: Gateway VOICE_STATE_UPDATE.self_video and Voice op 12.
     // Publish both before exposing sender_ to the media thread, so no RTP video can outrun its declaration.
     sendGatewayVoiceState(true);
-    if (!sendJson(proto::videoDeclaration(ssrc_, videoSsrc, rtxSsrc, true, camCfg_.width, camCfg_.height, camCfg_.fps, camCfg_.bitrateKbps * 1000))) {
+    if (!sendJson(proto::videoDeclaration(ssrc_, videoSsrc, rtxSsrc, true, camCfg_.width, camCfg_.height, badNet_.load() ? std::min(camCfg_.fps, 15) : camCfg_.fps, (badNet_.load() ? std::min(camCfg_.bitrateKbps, 150) : camCfg_.bitrateKbps) * 1000))) {
         cam->stop();
         sender->stop();
         cameraWant_ = false;

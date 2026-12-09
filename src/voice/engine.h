@@ -63,6 +63,9 @@ public:
     void setSpeakerGain(uint32_t ssrc, int gainQ8);
 
     // ---- controls and meters (any thread)
+    // Bad connection mode: deeper receive buffers (steadier sound, more delay) and a smaller, loss-expecting mic stream.
+    void setBadNetwork(bool on) { badNet_ = on; }
+    bool badNetwork() const { return badNet_.load(); }
     void setMuted(bool m) { muted_ = m; }
     void setDeafened(bool d) { deafened_ = d; }
     bool muted() const { return muted_; }
@@ -96,6 +99,8 @@ private:
     std::atomic<ExtraMixFn> extraFn_{nullptr};
     std::atomic<void*> extraCtx_{nullptr};
     std::atomic<bool> active_{false};
+    std::atomic<bool> badNet_{false};
+    bool encBad_ = false;
     std::atomic<bool> muted_{true}, deafened_{false}, transmitting_{false}, echoWanted_{true};
     std::atomic<int> micGain_{100}, masterVol_{100}, micLevel_{0}, micRawLevel_{0}, devLatencyMs_{40};
     double micRate_ = 32000;

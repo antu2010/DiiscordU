@@ -55,7 +55,7 @@ void AppUi::drawSettings() {
 
     // left: the pages
     D::text(d, D::XS, 36.0f, 34.0f, D::c().onSurfaceVariant, "USER SETTINGS", 0.0f, true);
-    static const D::Icon icons[kSettingsPageCount] = {D::Icon::Person, D::Icon::Palette, D::Icon::Mic, D::Icon::Alert, D::Icon::Gear};
+    static const D::Icon icons[kSettingsPageCount] = {D::Icon::Person, D::Icon::Palette, D::Icon::Mic, D::Icon::Alert, D::Icon::Grid, D::Icon::Spotlight, D::Icon::Gear};
     for (int i = 0; i < kSettingsPageCount; i++) {
         const float y0 = 72.0f + (float)i * 64.0f, y1 = y0 + 56.0f;
         const bool sel = i == settingsPage_;
@@ -160,8 +160,20 @@ void AppUi::drawSettings() {
             }
             hit(cx0, y0, cx1, y1, HitButton, it.id);
         } else {
+            const bool warned = it.kind == SI_Toggle && it.id == warnArmId_ && warnArm_ > 0.0f;
+            if (warned) {   // a plugin with a warning: say what is wrong, and ask again
+                const plugins::Registry& reg = host_.pluginRegistry();
+                const size_t pi = (size_t)(it.id - SID_PluginBase);
+                const char* w = pi < reg.count() && reg.at(pi).warning() ? reg.at(pi).warning() : "Warning";
+                D::roundRect(d, cx0, y0, cx1, y1, 24.0f, D::c().errorContainer);
+                D::icon(d, D::Icon::Alert, cx0 + 38.0f, (y0 + y1) * 0.5f, 30.0f, D::c().onErrorContainer);
+                D::text(d, D::S, cx0 + 76.0f, y0 + 12.0f, D::c().onErrorContainer, D::fit(D::S, w, cx1 - cx0 - 200.0f), 0.0f, true);
+                D::text(d, D::XS, cx0 + 76.0f, y0 + 12.0f + 30.0f, D::c().onErrorContainer, D::fit(D::XS, "Your account could get banned. Press again to turn it on.", cx1 - cx0 - 200.0f));
+                if (focus) D::roundRectOutline(d, cx0 - 2.0f, y0 - 2.0f, cx1 + 2.0f, y1 + 2.0f, 26.0f, D::c().error, 3.0f);
+            } else {
             D::text(d, D::S, cx0 + 28.0f, y0 + 14.0f, D::c().onSurface, it.label, 0.0f, true);
             if (it.hint[0]) D::text(d, D::XS, cx0 + 28.0f, y0 + 14.0f + 30.0f, D::c().onSurfaceVariant, D::fit(D::XS, it.hint, cx1 - cx0 - (it.kind == SI_Toggle ? 160.0f : 60.0f)));
+            }
             if (it.kind == SI_Toggle) {
                 drawSwitch(d, cx1 - 28.0f, (y0 + y1) * 0.5f, toggleValue(it.id));
                 hit(cx0, y0, cx1, y1, HitToggle, it.id);
@@ -183,6 +195,7 @@ void AppUi::drawSettings() {
     hx += D::hintChip(d, hx, H - 56.0f, "\xE2\x86\x94", "Adjust");
     hx += D::hintChip(d, hx, H - 56.0f, "A", "Toggle / press");
     D::hintChip(d, hx, H - 56.0f, "B", "Close");
+    if (ledEditOpen_) drawLedEditor();
 }
 
 // ---- volume mixer --------------------------------------------------------------------------------------------------------------

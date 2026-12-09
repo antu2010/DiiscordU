@@ -90,6 +90,12 @@ void textRight(ImDrawList* d, float size, float right, float y, ImU32 col, const
 void textCentered(ImDrawList* d, float size, float cx, float y, ImU32 col, const std::string& s);
 void wrapped(ImDrawList* d, float size, float x, float y, float width, ImU32 col, const std::string& s);
 
+// Like wrapped / wrappedHeight, but Discord markdown is shown as formatting (bold, italic, underline, strikethrough, code, spoilers,
+// links, headings, quotes, lists; see markdown.h). Text without any markdown takes the plain path, so it looks exactly as before.
+// `reveal`: spoilers show their text.
+float richHeight(float size, const std::string& s, float width);
+void rich(ImDrawList* d, float size, float x, float y, float width, ImU32 col, const std::string& s, bool reveal = false);
+
 // ---- surfaces and shapes -----------------------------------------------------------------------------------------
 
 void roundRect(ImDrawList* d, float x0, float y0, float x1, float y1, float radius, ImU32 col);

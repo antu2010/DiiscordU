@@ -18,6 +18,8 @@ open(d + "/msg2.b64", "w").write(enc(pub, b"a-fairly-long-token.with.dots_and-da
 dpub = serialization.load_der_public_key(base64.b64decode(open(d + "/default_pub.b64").read()))
 assert dpub.key_size == 2048
 open(d + "/msg3.b64", "w").write(enc(dpub, b"ticket-for-the-built-in-key"))
+sha1 = padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA1(), label=None)
+open(d + "/msg4.b64", "w").write(base64.b64encode(pub.encrypt(b"sha1-flavoured", sha1)).decode())
 other = rsa.generate_private_key(65537, 2048)
 open(d + "/wrongkey.b64", "w").write(enc(other.public_key(), b"not for you"))
 print("rsa_check: public/private DER accepted by cryptography, test messages written")

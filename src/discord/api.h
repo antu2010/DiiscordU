@@ -7,7 +7,10 @@
 #include <string>
 #include <vector>
 
+#include <atomic>
+
 #include "../net/http.h"
+#include "../plugins/plugin.h"
 #include "model.h"
 
 namespace discord {
@@ -37,6 +40,8 @@ public:
     void setToken(const std::string& token) { token_ = token; }
     const std::string& token() const { return token_; }
     void setCancel(std::function<bool()> c) { cancel_ = std::move(c); }
+    // The plugins (not owned): they add the sending options and may rename an upload.
+    void setPlugins(const plugins::Registry* r) { plugins_ = r; }
 
     ApiResult request(const std::string& method, const std::string& path, const std::string& jsonBody = "");
     // Same, with another body type (multipart uploads) and a longer time limit for a big body.
@@ -66,6 +71,13 @@ public:
     void stopRinging(const std::string& channelId);     // decline: stop it ringing for us (best effort)     // best effort, no answer needed
 
 private:
+    const plugins::Registry* plugins_ = nullptr;
+    plugins::SendOptions sendOptions(const std::string& channelId, bool reply) const {
+        plugins::OutgoingContext c;
+        c.channelId = channelId;
+        c.isReply = reply;
+        return plugins_ ? plugins_->sendOptions(c) : plugins::SendOptions();
+    }
     std::string base_ = "https://discord.com/api/v10";
     net::HttpSession session_;   // REST calls share one connection: one TLS handshake, not one per call
     std::string token_;
@@ -77,6 +89,6 @@ std::string apiErrorText(const std::string& body, int status);          // "Miss
 LoginResult parseLoginResponse(int status, const std::string& body);
 // Percent-encodes everything except A-Z a-z 0-9 - _ . ~ (what an emoji needs to sit in a URL path).
 std::string urlEncode(const std::string& s);
-std::string buildMessageBody(const std::string& content, const std::string& replyToId, const std::string& nonce);
+std::string buildMessageBody(const std::string& content, const std::string& replyToId, const std::string& nonce, const plugins::SendOptions& opt = plugins::SendOptions());
 
 } // namespace discord

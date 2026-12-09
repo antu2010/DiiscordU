@@ -39,11 +39,18 @@ public:
     std::string publicKeyFingerprint() const;
 
     // base64 (standard) -> RSA-OAEP-SHA256 decrypt.
+    // Encrypts a made-up message to our own public half and decrypts it again: tells a broken key / broken maths on this machine
+    // apart from "Discord sent something we cannot read". `info` gets "2048 bits" or the failing step.
+    bool selfTest(std::string& info) const;
+    size_t bits() const;
+    // Which OAEP hash opened the last message decryptBase64 succeeded on: "sha256" (documented) or "sha1" (fallback). For the log.
+    const std::string& lastHash() const { return lastHash_; }
     bool decryptBase64(const std::string& b64, std::string& plain, std::string& error) const;
 
 private:
     std::unique_ptr<mbedtls_rsa_context> rsa_;
     bool valid_ = false;
+    mutable std::string lastHash_;
 };
 
 // The RSA key QR sign-in uses unless the SD card has its own (qr_key.der). Shipped with the app, so there is nothing to

@@ -66,6 +66,8 @@ struct FakeHost : Host {
     std::set<std::string> asked;                 // every URL the UI asked a picture for
     uint64_t image(const std::string& url) override { imageAsks++; asked.insert(url); auto it = images.find(url); return it == images.end() ? 0 : it->second; }
     bool imageFailed(const std::string& url) override { return failedImages.count(url) > 0; }
+    int imgW = 0, imgH = 0;                      // what imageSize() reports for every ready picture (0 = unknown)
+    bool imageSize(const std::string& url, int& w, int& h) override { if (!imgW || !images.count(url)) return false; w = imgW; h = imgH; return true; }
 
     discord::State& state() override { return st; }
     ConnInfo conn() override { return ci; }
@@ -155,7 +157,12 @@ struct FakeHost : Host {
     void setStreaming(bool on) override { log.push_back(on ? "stream:on" : "stream:off"); }
     Prefs pf;
     Prefs prefs() override { return pf; }
+    plugins::Registry reg;                       // the built-in plugins (all off until pf.plugins says so)
+    FakeHost() { plugins::registerBuiltins(reg); }
+    const plugins::Registry& pluginRegistry() override { return reg; }
     void setPrefs(const Prefs& p) override { pf = p; log.push_back("prefs"); }
+    void ledPreview(const led::Pattern&) override { log.push_back("led:preview"); }
+    void ledPreviewPreset(int) override { log.push_back("led:preview"); }
     void testSound(bool r) override { log.push_back(r ? "sound:ring" : "sound:ding"); }
     std::vector<Notice> notices;
     bool takeNotice(Notice& n) override { if (notices.empty()) return false; n = notices.front(); notices.erase(notices.begin()); return true; }
@@ -542,10 +549,14 @@ int main(int argc, char** argv) {
         ui.update(pressed(pad::DOWN), 1 / 60.f);
         ui.update(pressed(pad::A), 1 / 60.f);
         CHECK(h.did("sound:ring"));
+        ui.update(pressed(pad::R), 1 / 60.f);            // Plugins
+        ui.update(pressed(pad::R), 1 / 60.f);            // Home LED
         ui.update(pressed(pad::R), 1 / 60.f);
         ui.update(pressed(pad::A), 1 / 60.f);            // SD log
         CHECK(h.did("log:off") && ui.settingsOpen());
         both(ui, h, "14d_settings_advanced");
+        ui.update(pressed(pad::L), 1 / 60.f);
+        ui.update(pressed(pad::L), 1 / 60.f);
         ui.update(pressed(pad::L), 1 / 60.f);
         ui.update(pressed(pad::L), 1 / 60.f);
         ui.update(pressed(pad::L), 1 / 60.f);
@@ -1034,12 +1045,220 @@ int main(int argc, char** argv) {
         CHECK(!ui.settingsOpen());
         tap(340, 685);                                                            // the gear in my panel
         CHECK(ui.settingsOpen());
-        tap(150, 72 + 4 * 64 + 28);                                                     // Advanced
+        tap(150, 72 + 4 * 64 + 28);                                                     // Plugins: every one starts off, A switches one on
         CHECK_EQ(ui.settingsPage(), 4);
+        using plugins::Registry;
+        CHECK(!Registry::isOn(h.pf.plugins, "silent_typing") && !Registry::isOn(h.pf.plugins, "message_logger"));
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(Registry::isOn(h.pf.plugins, "silent_typing") && !Registry::isOn(h.pf.plugins, "message_logger"));
+        ui.update(pressed(pad::DOWN), 1 / 60.f);
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(Registry::isOn(h.pf.plugins, "silent_typing") && Registry::isOn(h.pf.plugins, "message_logger"));
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(!Registry::isOn(h.pf.plugins, "message_logger"));
+        // a plugin that breaks the Terms of Service asks twice: the first press only shows the warning
+        for (int i = 0; i < 6; i++) ui.update(pressed(pad::DOWN), 1 / 60.f);   // on "Fake emoji"
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(!Registry::isOn(h.pf.plugins, "fake_emoji"));
+        both(ui, h, "62_plugin_warning");
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(Registry::isOn(h.pf.plugins, "fake_emoji"));
+        ui.update(pressed(pad::A), 1 / 60.f);                                   // turning it off needs no warning
+        CHECK(!Registry::isOn(h.pf.plugins, "fake_emoji"));
+        ui.update(pressed(pad::A), 1 / 60.f);                                   // armed again ...
+        CHECK(!Registry::isOn(h.pf.plugins, "fake_emoji"));
+        for (int i = 0; i < 480; i++) ui.update(input::State(), 1 / 60.f);      // ... but the warning runs out after a few seconds
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(!Registry::isOn(h.pf.plugins, "fake_emoji"));
+        ui.update(pressed(pad::DOWN), 1 / 60.f);                                // moving away cancels it too
+        ui.update(pressed(pad::UP), 1 / 60.f);
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(!Registry::isOn(h.pf.plugins, "fake_emoji"));
+        tap(150, 72 + 6 * 64 + 28);                                                     // Advanced
+        CHECK_EQ(ui.settingsPage(), 6);
         tap(150, 598);                                                             // Log Out, twice
         CHECK(!h.did("logout"));
         tap(150, 598);
         CHECK(h.did("logout"));
+    }
+
+    // ---------------------------------------------------------------- markdown preview before sending (a plugin, off by default)
+    {
+        FakeHost h;
+        load(h);
+        AppUi ui(h);
+        both(ui, h, "13c");
+        for (uint32_t b : {pad::DOWN, pad::RIGHT, pad::DOWN, pad::DOWN, pad::A}) ui.update(pressed(b), 1 / 60.f);   // open #general
+        CHECK(ui.openChannel() == "106");
+        h.promptAnswers = {"**hi** there"};
+        ui.update(pressed(pad::X), 1 / 60.f);
+        CHECK(h.did("send:106:**hi** there:"));          // plugin off: sent straight away
+        h.log.clear();
+        Prefs p = h.pf; p.plugins["markdown_preview"] = true; h.pf = p;
+        h.promptAnswers = {"plain words"};
+        ui.update(pressed(pad::X), 1 / 60.f);
+        CHECK(h.did("send:106:plain words:"));           // nothing to preview
+        h.log.clear();
+        h.promptAnswers = {"**hi** there"};
+        ui.update(pressed(pad::X), 1 / 60.f);
+        CHECK(!h.did("send:106:**hi** there:"));
+        CHECK(ui.overlay() == AppUi::Overlay::SendPreview);
+        both(ui, h, "65_send_preview");
+        ui.update(pressed(pad::B), 1 / 60.f);            // cancel
+        CHECK(ui.overlay() == AppUi::Overlay::None);
+        CHECK(!h.did("send:106:**hi** there:"));
+        h.promptAnswers = {"_again_"};
+        ui.update(pressed(pad::X), 1 / 60.f);
+        h.promptAnswers = {"~~edited~~"};
+        ui.update(pressed(pad::X), 1 / 60.f);            // X in the preview: edit, which previews again
+        CHECK(ui.overlay() == AppUi::Overlay::SendPreview);
+        ui.update(pressed(pad::A), 1 / 60.f);            // send
+        CHECK(h.did("send:106:~~edited~~:"));
+        CHECK(ui.overlay() == AppUi::Overlay::None);
+    }
+
+    // ---------------------------------------------------------------- Home button LED: the page and the custom animation editor
+    {
+        FakeHost h;
+        load(h);
+        AppUi ui(h);
+        auto tap = [&](float x, float y) {
+            render([&] { ui.drawDrc(); }, "66_led_frame");
+            ui.update(touch(x, y, true), 1 / 60.f);
+            ui.update(touch(x, y, false), 1 / 60.f);
+        };
+        tap(42, 674);
+        tap(150, 72 + 5 * 64 + 28);                                                     // Home LED
+        CHECK_EQ(ui.settingsPage(), 5);
+        both(ui, h, "66_led_page");
+        CHECK(h.pf.ledMessage && h.pf.ledCall);
+        ui.update(pressed(pad::A), 1 / 60.f);            // first row: the message light switch
+        CHECK(!h.pf.ledMessage);
+        ui.update(pressed(pad::DOWN), 1 / 60.f);
+        ui.update(pressed(pad::A), 1 / 60.f);            // message animation: next preset
+        CHECK_EQ(h.pf.ledMessagePreset, 1);
+        CHECK(h.did("led:preview"));
+        ui.update(pressed(pad::DOWN), 1 / 60.f);
+        ui.update(pressed(pad::DOWN), 1 / 60.f);
+        ui.update(pressed(pad::DOWN), 1 / 60.f);         // "Make a custom animation..."
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(ui.ledEditorOpen());
+        CHECK_EQ((int)ui.ledDraft().steps.size(), 2);
+        both(ui, h, "67_led_editor");
+        ui.update(pressed(pad::RIGHT), 1 / 60.f);        // longer
+        CHECK_EQ(h.pf.ledCustom.steps[0].ms, 550);
+        ui.update(pressed(pad::ZR), 1 / 60.f);
+        CHECK_EQ(h.pf.ledCustom.steps[0].ms, 800);
+        ui.update(pressed(pad::A), 1 / 60.f);            // off
+        CHECK(!h.pf.ledCustom.steps[0].on);
+        ui.update(pressed(pad::X), 1 / 60.f);            // add after it
+        CHECK_EQ((int)h.pf.ledCustom.steps.size(), 3);
+        CHECK(h.pf.ledCustom.steps[1].on);
+        ui.update(pressed(pad::Y), 1 / 60.f);            // delete it again
+        CHECK_EQ((int)h.pf.ledCustom.steps.size(), 2);
+        for (int i = 0; i < 30; i++) ui.update(pressed(pad::LEFT), 1 / 60.f);
+        CHECK_EQ(h.pf.ledCustom.steps[1].ms, led::kMinMs);   // clamped
+        both(ui, h, "67_led_editor2");
+        // by touch: Add step, then Done
+        tap(200 + 36 + 100, 720 - 50 - 142 + 26);
+        CHECK_EQ((int)ui.ledDraft().steps.size(), 3);
+        tap(1280 - 200 - 36 - 100, 720 - 50 - 142 + 26);
+        CHECK(!ui.ledEditorOpen());
+        CHECK(ui.settingsOpen());
+    }
+
+    // ---------------------------------------------------------------- rich text (markdown): plain text is untouched, markup is laid out
+    {
+        float plainH = 0, plainH2 = 0, headH = 0, boldH = 0, codeH = 0, quoteH = 0, longH = 0, listH = 0, oneLine = 0;
+        render([&] {
+            namespace D = ui::dsn;
+            plainH = D::richHeight(D::M, "hello world", 600.0f);
+            plainH2 = D::wrappedHeight(D::M, "hello world", 600.0f);
+            oneLine = D::wrappedHeight(D::M, "x", 600.0f);
+            headH = D::richHeight(D::M, "# Big title", 600.0f);
+            boldH = D::richHeight(D::M, "a **bold** and *italic* and ~~gone~~ word", 600.0f);
+            codeH = D::richHeight(D::M, "```\nline one\nline two\nline three\n```", 600.0f);
+            quoteH = D::richHeight(D::M, "> quoted\n> twice", 600.0f);
+            listH = D::richHeight(D::M, "- one\n- two\n- three", 600.0f);
+            std::string many;
+            for (int i = 0; i < 80; i++) many += "word **bold** ";
+            longH = D::richHeight(D::M, many, 300.0f);
+        }, "63_rich_metrics");
+        CHECK(plainH == plainH2);                       // no markdown: exactly the old path
+        CHECK(headH > oneLine * 1.3f);                 // a heading is bigger
+        CHECK(boldH < oneLine * 1.5f && boldH > 0);    // formatting does not change a line's height
+        CHECK(codeH > oneLine * 3.0f);                 // three lines of code plus padding
+        CHECK(quoteH > oneLine * 1.8f && quoteH < oneLine * 3.0f);
+        CHECK(listH > oneLine * 2.8f && listH < oneLine * 4.0f);
+        CHECK(longH > oneLine * 8.0f);                 // long text wraps to the width
+        // a chat message with markup draws something different from the same text unformatted
+        FakeHost h1, h2;
+        auto draw = [&](FakeHost& h, const std::string& text) {
+            load(h);
+            djson::Json m = tj(("{\"id\":\"7100\",\"channel_id\":\"107\",\"content\":\"" + text + "\",\"timestamp\":\"2026-11-06T10:00:00Z\",\"author\":{\"id\":\"11\",\"username\":\"mario64\"}}").c_str());
+            h.st.setMessages("107", {discord::parseMessage(m)});
+            AppUi ui(h);
+            ui.update(pressed(pad::DOWN), 1 / 60.f);
+            ui.update(pressed(pad::RIGHT), 1 / 60.f);
+            for (int i = 0; i < 3; i++) ui.update(pressed(pad::DOWN), 1 / 60.f);
+            ui.update(pressed(pad::A), 1 / 60.f);
+            return render([&] { ui.drawDrc(); }, "64_rich_message");
+        };
+        auto plainScan = draw(h1, "just words here");
+        auto codeScan = draw(h2, "```\\ncode block\\n```");
+        (void)draw(h1, "# Heading\\n**bold** *italic* __under__ ~~strike~~ `code` ||spoiler||\\n> quoted line\\n- bullet one\\n- bullet two\\n[link](https://x.com) and https://y.org/a_b_c");
+        const uint32_t bgc = plainScan.at((int)layout::D_MSG_X0 + 4, (int)layout::D_MSG_Y1 - 4);
+        const int plainInk = inked(plainScan, (int)layout::D_MSG_X0, (int)layout::D_MSG_Y0, (int)layout::D_MSG_X1, (int)layout::D_MSG_Y1, bgc);
+        const int codeInk = inked(codeScan, (int)layout::D_MSG_X0, (int)layout::D_MSG_Y0, (int)layout::D_MSG_X1, (int)layout::D_MSG_Y1, bgc);
+        CHECK(codeInk > plainInk + 2000);              // the code block's box is drawn
+    }
+
+    // ---------------------------------------------------------------- plugins: the picker's extra tabs; a sticker is sent as a link
+    {
+        FakeHost h;
+        load(h);
+        h.st.applyDispatch("GUILD_EMOJIS_UPDATE", tj(R"({"guild_id":"10","emojis":[{"id":"7001","name":"party","animated":false}]})"));
+        h.st.applyDispatch("GUILD_STICKERS_UPDATE", tj(R"({"guild_id":"10","stickers":[{"id":"5001","name":"wave","format_type":1}]})"));
+        AppUi ui(h);
+        ui.update(pressed(pad::DOWN), 1 / 60.f);
+        ui.update(pressed(pad::RIGHT), 1 / 60.f);
+        ui.update(pressed(pad::DOWN), 1 / 60.f);
+        ui.update(pressed(pad::DOWN), 1 / 60.f);
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(ui.openChannel() == "106");
+        auto openPicker = [&] {
+            for (float y = 560; y < 710 && ui.overlay() != AppUi::Overlay::EmojiPicker; y += 8) {
+                both(ui, h, "plug_pick");
+                ui.update(touch(1172, y, true), 1 / 60.f);
+                ui.update(touch(1172, y, false), 1 / 60.f);
+            }
+            return ui.overlay() == AppUi::Overlay::EmojiPicker;
+        };
+        auto lastTab = [&] { for (int i = 0; i < 40; i++) ui.update(pressed(pad::R), 1 / 60.f); };
+        // plugins off: the last tab is "This server"; its emoji is sent as <:name:id>
+        CHECK(openPicker());
+        lastTab();
+        h.promptAnswers.push_back("<:party:7001>");
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(h.did("send:106:<:party:7001>:"));
+        // fake stickers on: a Stickers tab after it; picking sends the picture link at once
+        Prefs p = h.pf;
+        p.plugins["fake_stickers"] = true;
+        h.pf = p;
+        CHECK(openPicker());
+        lastTab();
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(h.did("send:106:https://media.discordapp.net/stickers/5001.png?size=160&name=wave:"));
+        CHECK(ui.overlay() == AppUi::Overlay::None);
+        // fake emoji on: an "All servers" tab with emoji of every server
+        p.plugins["fake_stickers"] = false;
+        p.plugins["fake_emoji"] = true;
+        h.pf = p;
+        CHECK(openPicker());
+        lastTab();
+        h.promptAnswers.push_back("hello");
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(h.did("send:106:hello:"));
     }
 
     // ---------------------------------------------------------------- emoji in a message are drawn from their Twemoji picture
@@ -1155,7 +1374,7 @@ int main(int argc, char** argv) {
             const int fw = (int)std::max(24.0f, 1920.0f * s), fh = (int)std::max(24.0f, 1080.0f * s);
             h.images[discord::cdn::resized(shot, fw, fh)] = makeTexture(fw, fh, 30, 160, 230);
         }
-        h.images[discord::cdn::resized(shot, 1600, 1600)] = makeTexture(600, 400, 30, 160, 230);
+        h.images[discord::cdn::resizedToFit(shot, 1920, 1080, 1024)] = makeTexture(600, 400, 30, 160, 230);
         std::vector<discord::Message> msgs;
         djson::Json m = tj((R"({"id":"7001","channel_id":"107","content":"pic","timestamp":"2026-11-06T10:00:00Z","author":{"id":"11","username":"mario64"},
             "attachments":[{"id":"a","filename":"screen.png","url":"https://cdn.discordapp.com/attachments/1/2/screen.png?ex=1&is=2&hm=3","proxy_url":")" + shot + R"(","width":1920,"height":1080,"content_type":"image/png"}]})").c_str());
@@ -1175,6 +1394,39 @@ int main(int argc, char** argv) {
         CHECK(ui.overlay() == AppUi::Overlay::ImageViewer);
         auto viewer = render([&] { ui.drawTv(); }, "61_image_viewer");
         CHECK(countColor(viewer, 300, 200, 900, 500, 30, 160, 230) > 10000);
+        {   // a picture keeps its own shape in the viewer instead of filling the box: a 2:1 picture is drawn twice as wide as high
+            h.imgW = 2000; h.imgH = 1000;
+            auto wide = render([&] { ui.drawTv(); }, "61b_viewer_wide");
+            float x0, y0, x1, y1;
+            CHECK(findColorBox(wide, 0, 0, (int)layout::W, (int)layout::H, 30, 160, 230, x0, y0, x1, y1));
+            const float ratio = (x1 - x0) / (y1 - y0);
+            CHECK(ratio > 1.9f && ratio < 2.1f);
+            h.imgW = 1000; h.imgH = 2000;
+            auto tall = render([&] { ui.drawTv(); }, "61c_viewer_tall");
+            CHECK(findColorBox(tall, 0, 0, (int)layout::W, (int)layout::H, 30, 160, 230, x0, y0, x1, y1));
+            const float r2 = (x1 - x0) / (y1 - y0);
+            CHECK(r2 > 0.45f && r2 < 0.55f);
+            h.imgW = h.imgH = 0;
+        }
+        {   // touch: a sideways swipe is not a tap; tapping the picture zooms; tapping beside it, or the X, closes; panning stays on the picture
+            h.imgW = 1200; h.imgH = 800;
+            auto swipe = [&](float x0, float x1) { ui.update(touch(x0, 360, true), 1 / 60.f); ui.update(touch((x0 + x1) / 2, 362, true), 1 / 60.f); ui.update(touch(x1, 360, true), 1 / 60.f); ui.update(touch(x1, 360, false), 1 / 60.f); };
+            swipe(900, 300);
+            CHECK(ui.overlay() == AppUi::Overlay::ImageViewer);               // one picture only: the swipe goes nowhere, but it must not close
+            tap(640, 380);                                                     // on the picture
+            CHECK(ui.overlay() == AppUi::Overlay::ImageViewer);
+            auto zoomed = render([&] { ui.drawTv(); }, "61d_viewer_zoomed");
+            CHECK(countColor(zoomed, 40, 70, 1240, 630, 30, 160, 230) > 600000);   // the picture now fills the box
+            for (int i = 0; i < 400; i++) { input::State st; st.hold = pad::STICK_R_LEFT; ui.update(st, 1 / 60.f); }   // push it as far as it goes
+            auto edge = render([&] { ui.drawTv(); }, "61e_viewer_panned");
+            CHECK(countColor(edge, 40, 70, 1240, 630, 30, 160, 230) > 600000);     // still covers the box: it cannot be dragged away
+            tap(640, 380);                                                     // zoom back out
+            auto fit = render([&] { ui.drawTv(); }, "61f_viewer_fit");
+            CHECK(countColor(fit, 40, 70, 1240, 630, 30, 160, 230) < countColor(zoomed, 40, 70, 1240, 630, 30, 160, 230));
+            tap(80, 300);                                                      // beside the picture
+            CHECK(ui.overlay() == AppUi::Overlay::None);
+            h.imgW = h.imgH = 0;
+        }
         ui.update(pressed(pad::B), 1 / 60.f);
         CHECK(ui.overlay() == AppUi::Overlay::None);
 

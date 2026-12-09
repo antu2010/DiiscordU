@@ -82,6 +82,11 @@ void Engine::setMicRate(double hz) {
 
 Engine::Capture Engine::nextCapture(uint8_t* out, size_t cap, size_t* len) {
     if (!active_) return Capture::None;
+    if (const bool bad = badNet_.load(); bad != encBad_) {   // bad connection mode: a smaller stream that expects losses
+        encBad_ = bad;
+        opus_encoder_ctl(enc_, OPUS_SET_BITRATE(bad ? 20000 : 32000));
+        opus_encoder_ctl(enc_, OPUS_SET_PACKET_LOSS_PERC(bad ? 25 : 10));
+    }
     if (seenRateGen_ != micRateGen_.load()) {   // the driver measured a different rate: rebuild the converter, drop what is half-converted
         seenRateGen_ = micRateGen_.load();
         conv_.configure(micRate_, kEncodeRate);
@@ -214,10 +219,13 @@ void Engine::drainExternal() {
 void Engine::playbackTick(uint32_t nowMs) {
     if (!active_) return;
     drainExternal();
+    const bool bad = badNet_.load();
     memset(mix_, 0, sizeof(mix_));
     bool any = false;
     for (Speaker& s : speakers_) {
         if (!s.used) continue;
+        if (bad) s.jitter.setLimits(kJitterBadMin, kJitterBadMax);
+        else s.jitter.setLimits(kJitterPrefill, kJitterAdaptMax);
         const uint8_t* data = nullptr;
         size_t len = 0;
         const Jitter::Result r = s.jitter.pop(&data, &len);
@@ -227,7 +235,13 @@ void Engine::playbackTick(uint32_t nowMs) {
             n = opus_decode(s.dec, data, (opus_int32)len, dec_, kPlayFrame, 0);
             if (len > 3) s.lastVoiceMs = nowMs;                 // the 3-byte frame is Discord's "I stopped talking"
         } else {
-            n = opus_decode(s.dec, nullptr, 0, dec_, kPlayFrame, 0);   // packet lost: let Opus conceal it
+            // Packet lost: when the next one is already here, recover the lost frame from the redundancy it carries (in-band FEC);
+            // otherwise let Opus conceal it.
+            const uint8_t* nd = nullptr;
+            size_t nl = 0;
+            if (s.jitter.peekNext(&nd, &nl) && nl > 3) n = opus_decode(s.dec, nd, (opus_int32)nl, dec_, kPlayFrame, 1);
+            else n = opus_decode(s.dec, nullptr, 0, dec_, kPlayFrame, 0);
+            if (n <= 0) n = opus_decode(s.dec, nullptr, 0, dec_, kPlayFrame, 0);
             lost_++;
         }
         if (n <= 0) { decodeErrors_++; continue; }

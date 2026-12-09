@@ -23,8 +23,10 @@
 #include "../util/json_safe.h"
 #include "../discord/api.h"
 #include "../discord/state.h"
+#include "../plugins/plugin.h"
 #include "image_cache.h"
 #include "settings.h"
+#include "home_led.h"
 #include "../ui/app_ui.h"
 #include "../voice/sfx_player.h"
 #include "../voice/voice_client.h"
@@ -61,6 +63,9 @@ public:
     std::function<bool(const char16_t*, const std::string&, bool, std::string&)> promptFn;
     // Called when the SD-card log is switched on or off from the menu (the console build points it at DcuLogSetEnabled).
     std::function<void(bool)> onLogging;
+    // The Home button LED, on or off (the console build points it at platform::homeLedSet). Called from the UI thread only.
+    std::function<void(bool, int)> ledFn;   // on / off, and which hardware animation (0 steady, 1 pulse, 2 fast)
+    std::function<void(const led::HwConfig&)> ledHwFn;   // which numbers the LED call gets (platform::homeLedConfigure)
     // The GPU side of pictures (the console build points these at platform/gpu_image's upload / release). Both are only
     // ever called from pumpImages(), i.e. from the thread that owns GX2.
     std::function<uint64_t(const uint8_t*, int, int)> imageUpload;
@@ -82,6 +87,7 @@ public:
     void editMessage(const std::string& channelId, const std::string& messageId, const std::string& text) override;
     void deleteMessage(const std::string& channelId, const std::string& messageId) override;
     void sendTyping(const std::string& channelId) override;
+    const plugins::Registry& pluginRegistry() override { return plugins_; }
 
     // ---- voice calls (see voice/voice_client.h). The control calls run on the REST thread, one after the other.
     voice::CallInfo callInfo() override;
@@ -104,6 +110,10 @@ public:
     ui::Prefs prefs() override;
     void setPrefs(const ui::Prefs& p) override;
     void testSound(bool ringtone) override;
+    void userActive() override;
+    void ledPreview(const led::Pattern& p) override;
+    void ledPreviewPreset(int preset) override;
+    void ledShutdown();                                   // the LED off (call before exit)
     bool takeNotice(ui::Notice& out) override;
     std::vector<ui::CameraInfo> cameras() override;
     void watchCameras(const std::vector<std::string>& userIds) override;
@@ -124,6 +134,7 @@ public:
     void useEmoji(const std::string& emoji) override;
     uint64_t image(const std::string& url) override { return images_.get(url); }
     bool imageFailed(const std::string& url) override { return images_.failed(url); }
+    bool imageSize(const std::string& url, int& w, int& h) override { w = h = 0; return images_.get(url, &w, &h) != 0 && w > 0 && h > 0; }
     ui::QrInfo qr() override;
     void startQr() override;
     void cancelQr() override;
@@ -166,10 +177,12 @@ private:
     void saveSettings();
     void validateAndFinish(const std::string& token);
     void prepareQrKey();
+    void logQrKeySelfTest();
     void exchangeQrTicket(const std::string& ticket);
     void setQr(ui::QrInfo::Kind kind, const std::string& error = "");
 
     Config cfg_;
+    plugins::Registry plugins_;    // Settings > Plugins (declared first: state_ and api_ point at it)
     discord::State state_;
     ImageCache images_;
     discord::Api api_;             // REST thread only
@@ -203,6 +216,8 @@ private:
 
     // voice
     void initVoice();                                     // REST thread (and the first call): builds the client once
+    plugins::OutgoingContext outgoingContext(const std::string& channelId, bool isReply);
+    void applyPlugins();                                  // Settings > Plugins: tell the API and the chat state
     void applyVoicePrefs();                               // mic / output volume, echo cancel, everybody's volume: after a join and whenever they change
     void maybeNotify(const discord::Change& c);           // gateway thread: a banner and a sound for a message that is for us
     void sfxPump();                                       // UI thread, once per frame
@@ -233,6 +248,9 @@ private:
     std::map<std::string, VideoTex> videoTex_;            // UI thread only: "cam:<user id>" and "stream"
     std::vector<std::string> watchedCams_;                // UI thread only
     std::unique_ptr<sfx::Player> sfx_;                    // UI thread only (see sfxPump)
+    HomeLed homeLed_;                                     // UI thread only (see sfxPump)
+    bool ledSinkSet_ = false;
+    std::atomic<int> ledNotifies_{0};                     // gateway thread -> UI thread: message lights waiting
     std::atomic<int> dingRequests_{0};                    // gateway thread -> UI thread: notification sounds waiting to play
     int callGuardFrames_ = 0;                             // UI thread: after starting / answering a call the speakers belong to the call
     std::atomic<int> settingsDirtyFrames_{0};

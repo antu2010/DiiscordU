@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "../plugins/plugins.h"
+
 #include "../net/net_time.h"
 
 namespace discord {
@@ -442,6 +444,10 @@ Change State::applyDispatch(const std::string& ev, djson::View d) {
             if (d["content"].valid()) {
                 Message n = parseMessage(d);
                 resolveNames(n);
+                if (logging() && e.content != n.content) {
+                    e.editedFrom.push_back(e.text.empty() ? e.content : e.text);
+                    if (e.editedFrom.size() > plugins::kMaxEditHistory) e.editedFrom.erase(e.editedFrom.begin());
+                }
                 e.content = n.content;
                 e.text = n.text;
                 e.mentionNames = n.mentionNames;
@@ -463,6 +469,12 @@ Change State::applyDispatch(const std::string& ev, djson::View d) {
         if (it == messages_.end()) return ch;
         auto& v = it->second;
         const size_t before = v.size();
+        if (logging()) {
+            bool found = false;
+            for (Message& m : v) if (m.id == id) { m.deleted = true; found = true; }
+            if (found) { ch.kind = Change::MessageEdit; ch.channelId = cid; ch.messageId = id; }
+            return ch;
+        }
         v.erase(std::remove_if(v.begin(), v.end(), [&](const Message& m) { return m.id == id; }), v.end());
         if (v.size() != before) {
             ch.kind = Change::MessageDelete;
@@ -548,6 +560,11 @@ Change State::applyDispatch(const std::string& ev, djson::View d) {
                 if (!e.id.empty() && !e.name.empty()) g.emojis.push_back(e);
             }
         }
+        ch.kind = Change::ChannelsChanged;
+    } else if (ev == "GUILD_STICKERS_UPDATE") {
+        const std::string gid = str(d, "guild_id");
+        std::lock_guard<std::mutex> l(mutex_);
+        for (Guild& g : guilds_) if (g.id == gid) parseStickers(d["stickers"], g.stickers);
         ch.kind = Change::ChannelsChanged;
     } else if (ev == "VOICE_STATE_UPDATE") {
         std::string cid;

@@ -1,6 +1,8 @@
 #include "rsa_oaep.h"
 
+#include <cstdio>
 #include <cstring>
+#include <mutex>
 
 #include <mbedtls/asn1.h>
 #include <mbedtls/base64.h>
@@ -244,6 +246,23 @@ std::vector<unsigned char> RsaKey::publicKeyDer() const {
     return out;
 }
 
+size_t RsaKey::bits() const { return valid_ ? mbedtls_rsa_get_len(rsa_.get()) * 8 : 0; }
+
+bool RsaKey::selfTest(std::string& info) const {
+    if (!valid_) { info = "no key"; return false; }
+    const size_t len = mbedtls_rsa_get_len(rsa_.get());
+    static const unsigned char msg[] = "dcu-qr-selftest-0123456789abcdef";
+    std::vector<unsigned char> ct(len), pt(len);
+    int rc = mbedtls_rsa_rsaes_oaep_encrypt(rsa_.get(), tlsconn::randomFunc, nullptr, MBEDTLS_RSA_PUBLIC, nullptr, 0, sizeof(msg) - 1, msg, ct.data());
+    if (rc != 0) { info = "encrypt step failed (" + std::to_string(rc) + ")"; return false; }
+    size_t olen = 0;
+    rc = mbedtls_rsa_rsaes_oaep_decrypt(rsa_.get(), tlsconn::randomFunc, nullptr, MBEDTLS_RSA_PRIVATE, nullptr, 0, &olen, ct.data(), pt.data(), pt.size());
+    if (rc != 0) { info = "decrypt step failed (" + std::to_string(rc) + ")"; return false; }
+    if (olen != sizeof(msg) - 1 || memcmp(pt.data(), msg, olen) != 0) { info = "decrypted to something else"; return false; }
+    info = std::to_string(len * 8) + " bits";
+    return true;
+}
+
 bool RsaKey::decryptBase64(const std::string& b64, std::string& plain, std::string& error) const {
     if (!valid_) { error = "no key"; return false; }
     std::string raw;
@@ -251,9 +270,29 @@ bool RsaKey::decryptBase64(const std::string& b64, std::string& plain, std::stri
     if (raw.size() != mbedtls_rsa_get_len(rsa_.get())) { error = "unexpected ciphertext size"; return false; }
     std::vector<unsigned char> out(raw.size());
     size_t olen = 0;
-    const int rc = mbedtls_rsa_rsaes_oaep_decrypt(rsa_.get(), tlsconn::randomFunc, nullptr, MBEDTLS_RSA_PRIVATE, nullptr, 0, &olen,
-                                                  (const unsigned char*)raw.data(), out.data(), out.size());
-    if (rc != 0) { error = "could not decrypt what Discord sent (" + std::to_string(rc) + ")"; return false; }
+    int rc = mbedtls_rsa_rsaes_oaep_decrypt(rsa_.get(), tlsconn::randomFunc, nullptr, MBEDTLS_RSA_PRIVATE, nullptr, 0, &olen,
+                                            (const unsigned char*)raw.data(), out.data(), out.size());
+    if (rc != 0) {
+        // Discord documents SHA-256 for the OAEP hash and the MGF1 hash. If that does not open it, try SHA-1 (the common default of
+        // other RSA libraries) before giving up, so a change on Discord's side does not lock everyone out.
+        static std::mutex m;
+        std::lock_guard<std::mutex> l(m);
+        mbedtls_rsa_set_padding(rsa_.get(), MBEDTLS_RSA_PKCS_V21, MBEDTLS_MD_SHA1);
+        olen = 0;
+        const int rc1 = mbedtls_rsa_rsaes_oaep_decrypt(rsa_.get(), tlsconn::randomFunc, nullptr, MBEDTLS_RSA_PRIVATE, nullptr, 0, &olen,
+                                                       (const unsigned char*)raw.data(), out.data(), out.size());
+        mbedtls_rsa_set_padding(rsa_.get(), MBEDTLS_RSA_PKCS_V21, MBEDTLS_MD_SHA256);
+        if (rc1 == 0) {
+            lastHash_ = "sha1";
+            plain.assign((const char*)out.data(), olen);
+            return true;
+        }
+    }
+    if (rc == 0) lastHash_ = "sha256";
+    if (rc != 0) { char hex[16];
+        snprintf(hex, sizeof hex, "-0x%04X", (unsigned)-rc);
+        error = "could not decrypt what Discord sent (" + std::to_string(rc) + " = " + hex + ", " + std::to_string(raw.size()) + " bytes, " + std::to_string(raw.size() * 8) + "-bit key)";
+        return false; }
     plain.assign((const char*)out.data(), olen);
     return true;
 }

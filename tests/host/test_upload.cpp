@@ -107,17 +107,25 @@ int main() {
             writeFile(r + "/Game/inner.jpg", "y", 2500);
             mkdir((r + "/Game/deep").c_str(), 0755);
             writeFile(r + "/Game/deep/toodeep.jpg", "z", 9000);
-            std::vector<util::ShotInfo> l = util::listScreenshots(r, 10);
-            CHECK_EQ(l.size(), (size_t)4);
-            if (l.size() == 4) {
-                CHECK(l[0].name == "new.PNG" && l[1].name == "inner.jpg" && l[2].name == "mid.jpeg" && l[3].name == "old.jpg");   // newest first
-                CHECK(l[1].path == r + "/Game/inner.jpg" && l[0].size == 2);
+            // folders nest up to four levels below the screenshot folder; a fifth is not searched
+            std::string deepest = r + "/Game/deep";
+            writeFile(deepest + "/toodeep.jpg", "z", 9000);
+            std::string d = deepest;
+            for (int lvl = 3; lvl <= 4; lvl++) { d += "/l" + std::to_string(lvl); mkdir(d.c_str(), 0755); }
+            writeFile(d + "/level4.jpg", "w", 100);                           // 4 levels down: found
+            mkdir((d + "/l5").c_str(), 0755);
+            writeFile(d + "/l5/level5.jpg", "v", 8000);                       // 5 levels down: not found
+            std::vector<util::ShotInfo> l = util::listScreenshots(r, 20);
+            CHECK_EQ(l.size(), (size_t)6);
+            if (l.size() == 6) {
+                CHECK(l[0].name == "toodeep.jpg" && l[1].name == "new.PNG" && l[2].name == "inner.jpg" && l[3].name == "mid.jpeg" && l[4].name == "old.jpg" && l[5].name == "level4.jpg");   // newest first
+                CHECK(l[2].path == r + "/Game/inner.jpg" && l[1].size == 2);
             }
             CHECK_EQ(util::listScreenshots(r, 2).size(), (size_t)2);
             CHECK(util::listScreenshots(r + "/nope", 5).empty());
             std::string big((size_t)util::kMaxUploadBytes + 1, 'q');
             writeFile(r + "/huge.jpg", big, 9999);
-            CHECK_EQ(util::listScreenshots(r, 10).size(), (size_t)4);   // over 8 MB: left out
+            CHECK_EQ(util::listScreenshots(r, 20).size(), (size_t)6);   // over 8 MB: left out
         }
     }
     // ---- JPEG encoding round trip

@@ -1,4 +1,5 @@
 #include "api.h"
+#include "../plugins/send_options.h"
 #include "upload.h"
 #include "../util/shots.h"
 
@@ -97,7 +98,7 @@ std::string urlEncode(const std::string& s) {
     return out;
 }
 
-std::string buildMessageBody(const std::string& content, const std::string& replyToId, const std::string& nonce) {
+std::string buildMessageBody(const std::string& content, const std::string& replyToId, const std::string& nonce, const plugins::SendOptions& opt) {
     Json o = Json::object();
     o["content"] = content;
     if (!nonce.empty()) o["nonce"] = nonce;
@@ -107,6 +108,7 @@ std::string buildMessageBody(const std::string& content, const std::string& repl
         ref["message_id"] = replyToId;
         o["message_reference"] = std::move(ref);
     }
+    plugins::applySendOptions(o, opt);
     return djson::dump(o);
 }
 
@@ -209,7 +211,7 @@ bool Api::fetchMessages(const std::string& channelId, int limit, const std::stri
 bool Api::sendMessage(const std::string& channelId, const std::string& content, const std::string& replyToId, Message* created, std::string& error) {
     static unsigned long counter = 0;
     const std::string nonce = std::to_string((unsigned long long)nettime::nowMs() * 1000ull + (++counter % 1000));
-    const ApiResult r = request("POST", "/channels/" + channelId + "/messages", buildMessageBody(content, replyToId, nonce));
+    const ApiResult r = request("POST", "/channels/" + channelId + "/messages", buildMessageBody(content, replyToId, nonce, sendOptions(channelId, !replyToId.empty())));
     if (!r.ok) { error = r.error; return false; }
     if (created) {
         Json j;
@@ -220,13 +222,14 @@ bool Api::sendMessage(const std::string& channelId, const std::string& content, 
 
 bool Api::sendMessageWithFile(const std::string& channelId, const std::string& caption, const std::string& replyToId, const std::string& fileName,
                               const std::string& bytes, Message* created, std::string& error) {
-    const std::string name = sanitizeUploadName(fileName);
+    std::string name = sanitizeUploadName(fileName);
     const std::string mime = uploadMime(name);
     if (mime.empty()) { error = "Only JPEG and PNG pictures can be sent"; return false; }
     if (bytes.empty() || bytes.size() > (size_t)util::kMaxUploadBytes) { error = bytes.empty() ? "The picture is empty" : "The picture is too big (8 MB at most)"; return false; }
     static unsigned long counter = 0;
     const unsigned long long stamp = (unsigned long long)nettime::nowMs() * 1000ull + (++counter % 1000);
-    const std::string payload = uploadPayloadJson(caption, replyToId, std::to_string(stamp), name);
+    if (plugins_) name = sanitizeUploadName(plugins_->uploadName(name, stamp));
+    const std::string payload = uploadPayloadJson(caption, replyToId, std::to_string(stamp), name, sendOptions(channelId, !replyToId.empty()));
     const std::string boundary = uploadBoundary(bytes, stamp);
     const ApiResult r = requestBody("POST", "/channels/" + channelId + "/messages", buildUploadBody(boundary, payload, name, mime, bytes),
                                     "multipart/form-data; boundary=" + boundary, 90);

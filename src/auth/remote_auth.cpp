@@ -83,7 +83,8 @@ void RemoteAuth::handle(const std::string& text, uint64_t nowMs) {
         tx_.send_text(send(o));
     } else if (op == "nonce_proof") {
         std::string nonce;
-        if (!key_.decryptBase64(msg.str("encrypted_nonce", kMaxBlob), nonce, err)) { fail(err); return; }
+        if (!key_.decryptBase64(msg.str("encrypted_nonce", kMaxBlob), nonce, err)) { fail("QR handshake, " + err); return; }
+        log("remote auth: nonce opened (OAEP-" + key_.lastHash() + ")");
         Json o = Json::object();
         o["op"] = "nonce_proof";
         // The proof is the decrypted nonce itself, base64url-encoded: NOT a hash of it. (Hashing it, as an earlier version of

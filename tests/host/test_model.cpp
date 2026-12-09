@@ -108,6 +108,13 @@ int main() {
         CHECK_STR(cdn::resized("https://images-ext-1.discordapp.net/external/a/t.png", 96, 96),
                   "https://images-ext-1.discordapp.net/external/a/t.png?format=png&width=96&height=96");
         CHECK_STR(cdn::resized("https://example.com/a.png", 96, 96), "https://example.com/a.png");   // not ours to resize
+        {   // the viewer's copy keeps the picture's shape: both sides come from its own proportions, never a square
+            const std::string u = "https://cdn.discordapp.com/attachments/1/2/p.png?ex=1";
+            CHECK_STR(cdn::resizedToFit(u, 4000, 3000, 1024), "https://media.discordapp.net/attachments/1/2/p.png?ex=1&format=png&width=1024&height=768");
+            CHECK_STR(cdn::resizedToFit(u, 600, 400, 1024), "https://media.discordapp.net/attachments/1/2/p.png?ex=1&format=png&width=600&height=400");
+            CHECK_STR(cdn::resizedToFit(u, 1000, 5000, 1024), "https://media.discordapp.net/attachments/1/2/p.png?ex=1&format=png&width=205&height=1024");
+            CHECK_STR(cdn::resizedToFit(u, 0, 0, 1024), "https://media.discordapp.net/attachments/1/2/p.png?ex=1&format=png&width=1024");
+        }
         CHECK_STR(cdn::resized("http://example.com/a.png", 96, 96), "");                             // https only
     }
     // ---- snowflakes ----

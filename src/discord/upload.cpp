@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../util/json_safe.h"
+#include "../plugins/send_options.h"
 
 namespace discord {
 
@@ -31,7 +32,7 @@ std::string uploadMime(const std::string& name) {
     return "";
 }
 
-std::string uploadPayloadJson(const std::string& caption, const std::string& replyToId, const std::string& nonce, const std::string& filename) {
+std::string uploadPayloadJson(const std::string& caption, const std::string& replyToId, const std::string& nonce, const std::string& filename, const plugins::SendOptions& opt) {
     using djson::Json;
     Json o = Json::object();
     o["content"] = caption;
@@ -48,6 +49,7 @@ std::string uploadPayloadJson(const std::string& caption, const std::string& rep
     Json arr = Json::array();
     arr.push_back(std::move(a));
     o["attachments"] = std::move(arr);
+    plugins::applySendOptions(o, opt);
     return djson::dump(o);
 }
 

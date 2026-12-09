@@ -83,6 +83,9 @@ public:
     bool streamMode() const { return streamMode_; }
     std::string sessionId();          // the voice session id the call got (what a stream connection must present)
     void setVideoEnabled(bool on) { videoEnabled_ = on; }                  // before join(): ask the server for video at all
+    // Bad connection mode (any thread): deeper sound buffers, video held a moment so it plays evenly, a lighter camera and mic stream.
+    void setBadNetwork(bool on);
+    bool badNetwork() const { return badNet_.load(); }
     void setVideoMaxWidth(int px) { videoMaxWidth_ = px < 160 ? 160 : px; }
     std::vector<VideoSource> videoSources();                                // everybody whose camera is on
     void setWatchedCameras(const std::vector<std::string>& userIds);        // UI thread: whose cameras to decode (a few at most)
@@ -163,6 +166,7 @@ private:
     std::atomic<uint32_t> streamAudioSsrc_{0};   // the salted key of the stream sound in the Engine (0 = none yet)
     bool streamMode_ = false;                 // receive-only stream connection (see joinStream)
     int videoMaxWidth_ = 640;
+    std::atomic<bool> badNet_{false};
     std::mutex videoMu_;                      // receivers_ (taken after mu_ when both are needed, never before it)
     struct RxSlot { std::shared_ptr<video::Receiver> rx; std::string user; uint32_t rtxSsrc = 0; };
     std::map<uint32_t, RxSlot> receivers_;    // video ssrc -> receiver

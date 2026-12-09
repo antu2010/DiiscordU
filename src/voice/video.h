@@ -138,6 +138,7 @@ public:
         int maxWidth = 640;           // pictures wider than this are shrunk by a whole factor (the CPU converts them)
         size_t maxPackets = 800;      // packets waiting for the receiver thread; more than that and the backlog is dropped
         int maxLevel = 42;            // H.264 level_idc announced to the decoder at most (see clampSpsLevel); 0 = leave the SPS alone
+        int playoutMs = 0;            // hold frames this long to play them at the sender's rhythm (0 = decode as they complete)
         int keyframeRetryMs = 2000;   // how often to ask again while no keyframe has arrived
         std::function<void(const std::string&)> log;   // optional: what the decoder is given and what it says
     };
@@ -155,6 +156,7 @@ public:
 
     bool start();
     void stop();
+    void setPlayoutMs(int ms) { playoutMs_ = ms < 0 ? 0 : ms > 1000 ? 1000 : ms; }   // any thread
 
     // Media thread: these only queue (a copy of the payload), the work happens on the receiver's thread.
     void onRtp(uint16_t seq, uint32_t ts, bool marker, const uint8_t* payload, size_t n);
@@ -175,6 +177,7 @@ private:
     Config cfg_;
     util::Thread thread_;
     std::atomic<bool> running_{false};
+    std::atomic<int> playoutMs_{0};
     H264Depacketizer depack_;                    // receiver thread only
 
     mutable std::mutex qmu_;

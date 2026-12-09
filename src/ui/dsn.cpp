@@ -1,4 +1,7 @@
+#include <unordered_map>
+
 #include "dsn.h"
+#include "markdown.h"
 
 #include "emoji_text.h"
 
@@ -304,6 +307,174 @@ void textCentered(ImDrawList* d, float size, float cx, float y, ImU32 col, const
 void wrapped(ImDrawList* d, float size, float x, float y, float width, ImU32 col, const std::string& s) {
     if (!emojitext::hasEmoji(s)) { d->AddText(ImGui::GetFont(), size, ImVec2(x, y), col, s.c_str(), nullptr, width); return; }
     drawLayout(d, ImGui::GetFont(), size, x, y, col, s, layoutEmojiText(size, s, width));
+}
+
+// ---- rich text (markdown) ----------------------------------------------------------------------------------------
+
+namespace {
+
+struct RPiece {
+    enum Kind : uint8_t { Text, Bar, CodeBg, Bullet } kind = Text;
+    float x = 0, y = 0, w = 0, h = 0, size = 0;
+    uint8_t style = 0;
+    std::string text;
+};
+struct RLayout {
+    std::vector<RPiece> pieces;
+    float h = 0;
+};
+
+float runWidth(float size, const std::string& t, uint8_t style) {
+    return textSize(size, t).x + ((style & md::Bold) ? std::max(0.7f, size * 0.022f) : 0.0f);
+}
+
+size_t utf8Len(const std::string& s, size_t i) {
+    const unsigned char c = (unsigned char)s[i];
+    const size_t n = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+    return std::min(n, s.size() - i);
+}
+
+RLayout buildRich(float base, const std::string& s, float width) {
+    RLayout L;
+    const std::vector<md::Block> blocks = md::parse(s);
+    float y = 0.0f;
+    for (size_t bi = 0; bi < blocks.size(); bi++) {
+        const md::Block& b = blocks[bi];
+        float size = base;
+        uint8_t force = 0;
+        float indent = 0.0f;
+        switch (b.kind) {
+            case md::Kind::Heading1: size = base * 1.55f; force = md::Bold; break;
+            case md::Kind::Heading2: size = base * 1.35f; force = md::Bold; break;
+            case md::Kind::Heading3: size = base * 1.18f; force = md::Bold; break;
+            case md::Kind::Subtext: size = base * 0.82f; break;
+            case md::Kind::Quote: indent = 16.0f; break;
+            case md::Kind::Bullet: indent = 22.0f; break;
+            case md::Kind::CodeBlock: size = base * 0.92f; indent = 10.0f; break;
+            default: break;
+        }
+        const float lh = textSize(size, "Ag").y;
+        const float avail = std::max(40.0f, width - indent - (b.kind == md::Kind::CodeBlock ? 10.0f : 0.0f));
+        const float top = y + (b.kind == md::Kind::CodeBlock ? 6.0f : 0.0f);
+        float x = 0.0f;
+        float cy = top;
+        bool lineStart = true;
+        auto newline = [&] { cy += lh; x = 0.0f; lineStart = true; };
+        auto place = [&](const std::string& t, uint8_t st) {
+            RPiece p;
+            p.kind = RPiece::Text;
+            p.x = indent + x;
+            p.y = cy;
+            p.size = size;
+            p.style = (uint8_t)(st | force);
+            p.text = t;
+            p.w = runWidth(size, t, p.style);
+            x += p.w;
+            lineStart = false;
+            L.pieces.push_back(p);
+        };
+        for (const md::Span& sp : b.spans) {
+            const uint8_t st = b.kind == md::Kind::CodeBlock ? (uint8_t)md::Code : sp.style;
+            size_t i = 0;
+            while (i <= sp.text.size()) {
+                if (i == sp.text.size()) break;
+                if (sp.text[i] == '\n') { newline(); i++; continue; }
+                // a token: a run of spaces, or a word
+                const bool space = sp.text[i] == ' ';
+                size_t j = i;
+                while (j < sp.text.size() && sp.text[j] != '\n' && (sp.text[j] == ' ') == space) j++;
+                const std::string tok = sp.text.substr(i, j - i);
+                i = j;
+                if (space) {
+                    if (lineStart && b.kind != md::Kind::CodeBlock) continue;   // no spaces at the start of a wrapped line
+                    place(tok, st);
+                    continue;
+                }
+                float w = runWidth(size, tok, (uint8_t)(st | force));
+                if (x + w > avail && x > 0.0f) newline();
+                if (w <= avail) { place(tok, st); continue; }
+                // longer than a whole line: break it between characters
+                size_t k = 0;
+                while (k < tok.size()) {
+                    std::string chunk;
+                    while (k < tok.size()) {
+                        const size_t n = utf8Len(tok, k);
+                        const std::string next = chunk + tok.substr(k, n);
+                        if (!chunk.empty() && x + runWidth(size, next, (uint8_t)(st | force)) > avail) break;
+                        chunk = next;
+                        k += n;
+                    }
+                    place(chunk, st);
+                    if (k < tok.size()) newline();
+                }
+            }
+        }
+        float bottom = cy + lh;
+        if (b.spans.empty()) bottom = top + lh;
+        if (b.kind == md::Kind::Quote) { RPiece r; r.kind = RPiece::Bar; r.x = 2.0f; r.y = top; r.w = 3.0f; r.h = bottom - top; L.pieces.insert(L.pieces.begin() + 0, r); }
+        if (b.kind == md::Kind::Bullet) { RPiece r; r.kind = RPiece::Bullet; r.x = 6.0f; r.y = top; r.size = size; L.pieces.push_back(r); }
+        if (b.kind == md::Kind::CodeBlock) {
+            RPiece r;
+            r.kind = RPiece::CodeBg;
+            r.x = 0.0f; r.y = y; r.w = width; r.h = bottom + 6.0f - y;
+            L.pieces.insert(L.pieces.begin() + 0, r);
+            bottom += 6.0f;
+        }
+        y = bottom + (b.kind == md::Kind::Heading1 || b.kind == md::Kind::Heading2 ? 4.0f : b.kind == md::Kind::CodeBlock ? 3.0f : 1.0f);
+    }
+    L.h = blocks.empty() ? 0.0f : std::max(0.0f, y - 1.0f);
+    return L;
+}
+
+const RLayout& richLayout(float size, const std::string& s, float width) {
+    static std::unordered_map<uint64_t, RLayout> cache;
+    uint64_t key = std::hash<std::string>()(s);
+    key ^= ((uint64_t)(uint32_t)(size * 100.0f) << 32) ^ (uint64_t)(uint32_t)(width * 10.0f) * 0x9E3779B97F4A7C15ull;
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
+    if (cache.size() > 400) cache.clear();
+    return cache.emplace(key, buildRich(size, s, width)).first->second;
+}
+
+} // namespace
+
+float richHeight(float size, const std::string& s, float width) {
+    if (!md::hasMarkdown(s)) return wrappedHeight(size, s, width);
+    return richLayout(size, s, width).h;
+}
+
+void rich(ImDrawList* d, float size, float x, float y, float width, ImU32 col, const std::string& s, bool reveal) {
+    if (!md::hasMarkdown(s)) { wrapped(d, size, x, y, width, col, s); return; }
+    const RLayout& L = richLayout(size, s, width);
+    for (const RPiece& p : L.pieces) {
+        switch (p.kind) {
+            case RPiece::Bar: roundRect(d, x + p.x, y + p.y, x + p.x + p.w, y + p.y + p.h, 2.0f, alpha(c().outline, 0.9f)); break;
+            case RPiece::CodeBg: roundRect(d, x + p.x, y + p.y, x + p.x + p.w, y + p.y + p.h, 8.0f, c().surfaceHigh); break;
+            case RPiece::Bullet: d->AddCircleFilled(ImVec2(x + p.x + 4.0f, y + p.y + textSize(p.size, "Ag").y * 0.5f), 3.0f, col); break;
+            case RPiece::Text: {
+                const float lh = textSize(p.size, "Ag").y;
+                const float px = x + p.x, py = y + p.y;
+                const bool code = (p.style & md::Code) != 0, spoiler = (p.style & md::Spoiler) != 0;
+                if (code && !(p.text == " ")) roundRect(d, px - 1.0f, py + 1.0f, px + p.w + 1.0f, py + lh - 1.0f, 5.0f, c().surfaceHigh);
+                if (spoiler) {
+                    roundRect(d, px - 1.0f, py + 1.0f, px + p.w + 1.0f, py + lh - 1.0f, 5.0f, reveal ? alpha(c().onSurface, 0.12f) : c().surfaceHigh);
+                    if (!reveal) break;
+                }
+                const ImU32 ink = (p.style & md::Link) ? c().primary : code ? c().onSurfaceVariant : col;
+                const bool italic = (p.style & md::Italic) != 0;
+                const int v0 = d->VtxBuffer.Size;
+                if (p.style & md::Bold) drawPlain(d, p.size, px + std::max(0.7f, p.size * 0.022f), py, ink, p.text);
+                drawPlain(d, p.size, px, py, ink, p.text);
+                if (italic) {   // no italic font: lean the glyphs (and anything drawn with them) to the right
+                    const float base = py + p.size;
+                    for (int i = v0; i < d->VtxBuffer.Size; i++) d->VtxBuffer[i].pos.x += (base - d->VtxBuffer[i].pos.y) * 0.2f;
+                }
+                if (p.style & (md::Underline | md::Link)) d->AddLine(ImVec2(px, py + p.size * 1.02f), ImVec2(px + p.w, py + p.size * 1.02f), ink, 1.3f);
+                if (p.style & md::Strike) d->AddLine(ImVec2(px, py + p.size * 0.58f), ImVec2(px + p.w, py + p.size * 0.58f), ink, 1.3f);
+                break;
+            }
+        }
+    }
 }
 
 // ---- surfaces ----------------------------------------------------------------------------------------------------

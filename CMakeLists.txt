@@ -43,6 +43,13 @@ set_source_files_properties(${DCU_DAVE_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/src/
 
 add_executable(diiscordu
     src/main.cpp
+    src/ui/markdown.cpp
+    src/ui/led_ui.cpp
+    src/util/led_pattern.cpp
+    src/app/home_led.cpp
+    src/plugins/plugins.cpp
+    src/plugins/registry.cpp
+    src/plugins/builtin.cpp
     src/app/app.cpp
     src/app/image_cache.cpp
     src/app/settings.cpp
@@ -72,6 +79,7 @@ add_executable(diiscordu
     src/net/ws_frame.cpp
     src/platform/audio_wiiu.cpp
     src/platform/sfx_wiiu.cpp
+    src/platform/led_wiiu.cpp
     src/platform/video_wiiu.cpp
     src/platform/camera_wiiu.cpp
     src/platform/encoder_x264.cpp

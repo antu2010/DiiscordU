@@ -18,6 +18,7 @@
 #include "platform/gpu_image.h" // after the wut headers: redirects OSReport to the SD log too
 #include "platform/input.h"
 #include "platform/keyboard.h"
+#include "platform/led.h"
 #include "ui/app_ui.h"
 #include "ui/gfx.h"
 #include "util/log.h"
@@ -59,6 +60,9 @@ int main(int argc, char** argv) {
         if (!ok && !error.empty()) OSReport("DiiscordU: keyboard: %s\n", error.c_str());
         return ok;
     };
+    platform::homeLedInit();
+    application.ledHwFn = [](const led::HwConfig& c) { platform::homeLedConfigure(c); };
+    application.ledFn = [](bool on, int slot) { platform::homeLedSet(on, slot); };
     application.onLogging = [](bool on) { DcuLogSetEnabled(on ? 1 : 0); };
     application.imageUpload = [](const uint8_t* rgba, int w, int h) { return ui::uploadTexture(rgba, w, h); };
     application.imageRelease = [](uint64_t handle) { ui::releaseTexture(handle); };
@@ -92,6 +96,8 @@ int main(int argc, char** argv) {
         ui::gfx().frameTvDrc([&] { screens.drawTv(); }, [&] { screens.drawDrc(); });
     }
 
+    application.ledShutdown();
+    platform::homeLedShutdown();
     application.stop(); // network threads first: they use TLS, not GX2, but they hold the state the UI reads
     ui::gfx().shutdown();
     input::shutdown();
