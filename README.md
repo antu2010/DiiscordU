@@ -1,3 +1,8 @@
+
+
+# WARNING README AND CODE ARE CURRENTLY A FEW DAYS OUT OF DATE, I JUST NOTICED AND TONORROW IT WILL BE FIXED
+
+
 # DiiscordU - A Discord client for the Nintendo Wii U
 
 > **DiiscordU beta v0.7.0** DiiscordU is currently in beta, a build will be released once i confirm all the listed features work. you can still build the current code
