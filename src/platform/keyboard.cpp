@@ -6,6 +6,7 @@
 #include <coreinit/debug.h>
 #include <coreinit/filesystem.h>
 #include <coreinit/memdefaultheap.h>
+#include <gx2/event.h>
 #include <nn/swkbd.h>
 #include <padscore/kpad.h>
 #include <vpad/input.h>
@@ -45,6 +46,7 @@ bool promptKeyboard(const char16_t* hint, const std::string& initial, bool passw
     bool created = nn::swkbd::Create(createArg);
 
     bool confirmed = false;
+    OSReport("DiiscordU: keyboard opening (created=%d)\n", created ? 1 : 0);
     if (!created) {
         error = "nn::swkbd::Create failed";
     } else {
@@ -65,7 +67,11 @@ bool promptKeyboard(const char16_t* hint, const std::string& initial, bool passw
             error = "nn::swkbd::AppearInputForm failed";
         } else {
             bool done = false;
-            while (!done && WHBProcIsRunning()) {
+            int closingFrames = 0;
+            while (WHBProcIsRunning()) {
+                // After OK / Cancel the keyboard is still fading out: keep running it until it is hidden, so it is never
+                // destroyed in the middle of its animation. 120 frames (~2 s) is only a safety limit.
+                if (done && (nn::swkbd::GetStateInputForm() == nn::swkbd::State::Hidden || ++closingFrames > 120)) break;
                 VPADStatus vpad = {};
                 VPADReadError vpadError;
                 VPADRead(VPAD_CHAN_0, &vpad, 1, &vpadError);
@@ -84,13 +90,13 @@ bool promptKeyboard(const char16_t* hint, const std::string& initial, bool passw
                 if (nn::swkbd::IsNeedCalcSubThreadFont()) nn::swkbd::CalcSubThreadFont();
                 if (nn::swkbd::IsNeedCalcSubThreadPredict()) nn::swkbd::CalcSubThreadPredict();
 
-                if (nn::swkbd::IsDecideOkButton(nullptr)) {
+                if (!done && nn::swkbd::IsDecideOkButton(nullptr)) {
                     out = utf16ToUtf8(nn::swkbd::GetInputFormString());
                     if (!password) out = trimSpaces(out); // spaces can be part of a password
                     confirmed = allowEmpty || !out.empty();
                     nn::swkbd::DisappearInputForm();
                     done = true;
-                } else if (nn::swkbd::IsDecideCancelButton(nullptr)) {
+                } else if (!done && nn::swkbd::IsDecideCancelButton(nullptr)) {
                     nn::swkbd::DisappearInputForm();
                     done = true;
                 }
@@ -107,6 +113,9 @@ bool promptKeyboard(const char16_t* hint, const std::string& initial, bool passw
                 WHBGfxFinishRender();
             }
         }
+        // The GPU may still be drawing the last keyboard frame from workMemory: wait before tearing it down and freeing it.
+        OSReport("DiiscordU: keyboard closing\n");
+        GX2DrawDone();
         nn::swkbd::Destroy();
     }
 
