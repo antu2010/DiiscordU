@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
         // a bad token is refused with a readable message, nothing is saved
         a.loginWithToken("this-token-is-long-enough-but-wrong-xxxxxxxx");
         CHECK(waitFor([&] { return !a.loginBusy(); }));
-        CHECK(a.loginStatus() == "Discord refused that token");
+        CHECK(a.loginStatus().rfind("Discord refused that token [HTTP ", 0) == 0);
         CHECK(a.conn().kind == ui::ConnInfo::SignedOut);
         a.loginWithToken("short");
         CHECK(a.loginStatus() == "That does not look like a token");
@@ -97,14 +97,14 @@ int main(int argc, char** argv) {
         // wrong password
         a.loginWithPassword("a@b.c", "bad");
         CHECK(waitFor([&] { return !a.loginBusy(); }));
-        CHECK(a.loginStatus() == "Login or password is invalid.");
+        CHECK(a.loginStatus().rfind("Login or password is invalid. [HTTP ", 0) == 0);
 
         // two-factor
         a.loginWithPassword("mfa@x", "pw");
         CHECK(waitFor([&] { return a.loginNeedsMfa(); }));
         a.submitMfa("000000");
         CHECK(waitFor([&] { return !a.loginBusy(); }));
-        CHECK(a.loginNeedsMfa() && a.loginStatus() == "Invalid two-factor code");
+        CHECK(a.loginNeedsMfa() && a.loginStatus().rfind("Invalid two-factor code [HTTP ", 0) == 0);
         a.submitMfa("123456");
         CHECK(waitFor([&] { return a.conn().kind == ui::ConnInfo::Online; }));
         CHECK(!a.loginNeedsMfa());

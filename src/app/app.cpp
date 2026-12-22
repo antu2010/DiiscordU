@@ -38,7 +38,7 @@ void makeDirs(const std::string& path) {
 std::string fatalCloseText(int code) {
     switch (code) {
     case 4004: return "Discord refused the saved sign-in. Please sign in again.";
-    case 4013: case 4014: return "Discord refused the connection (intents). Please sign in again.";
+    case 4013: case 4014: return "Discord refused the connection (intents). Restart DiiscordU to try again.";
     default: return "Discord closed the connection (code " + std::to_string(code) + ")";
     }
 }
@@ -363,8 +363,9 @@ void App::beginSession(const std::string& token) {
 
 void App::handleFatalClose(int code) {
     dcu::logf("gateway closed for good with code %d", code);
-    // The token is no good: forget it, so the next start does not loop on it.
-    {
+    // Only 4004 (authentication failed) means the token is no good: then forget it, so the next start does not loop on it.
+    // Any other fatal code says nothing about the token, so the saved sign-in stays.
+    if (code == 4004) {
         std::lock_guard<std::mutex> l(accMu_);
         if (accounts_.current()) auth::removeAccount(accounts_, accounts_.last);
         saveAccountsLocked();
@@ -374,7 +375,7 @@ void App::handleFatalClose(int code) {
         sessionToken_.clear();
     }
     state_.clear();
-    setLoginStatus(fatalCloseText(code));
+    setLoginStatus(fatalCloseText(code) + " [gateway code " + std::to_string(code) + "]");
     setConn(ui::ConnInfo::SignedOut, "");
 }
 
@@ -571,8 +572,13 @@ void App::validateAndFinish(const std::string& token) {
     const discord::ApiResult me = api_.request("GET", "/users/@me");
     dcu::logf("GET /users/@me -> %d %s", me.status, me.ok ? "ok" : me.error.c_str());
     if (!me.ok) {
+        // The shape only, never the token itself: tells a mistyped or cut-off token apart from one Discord has revoked.
+        if (me.status == 401) dcu::logf("token refused: %d characters, %d dots", (int)token.size(), (int)std::count(token.begin(), token.end(), '.'));
         api_.setToken("");
-        setLoginStatus(me.status == 401 ? "Discord refused that token" : me.error);
+        std::string why = me.status == 401 ? "Discord refused that token" : me.error;
+        if (me.status) why += " [" + discord::apiErrorDetail(me.body, me.status) + "]"; // status 0 = no answer: me.error says why
+        dcu::logf("sign-in failed: %s", why.c_str());
+        setLoginStatus(why);
         loginBusy_ = false;
         return;
     }
@@ -621,7 +627,9 @@ void App::loginWithPassword(const std::string& email, const std::string& passwor
             setLoginStatus(r.totp ? "Two-factor code required" : "This account needs a way of two-factor sign-in that DiiscordU cannot do yet (SMS). Use a token.");
             if (!r.totp) needsMfa_ = false;
         } else {
-            setLoginStatus(r.error.empty() ? "Could not sign in" : r.error);
+            const std::string why = (r.error.empty() ? "Could not sign in" : r.error) + (r.detail.empty() ? "" : " [" + r.detail + "]");
+            dcu::logf("sign-in failed: %s", why.c_str());
+            setLoginStatus(why);
         }
         loginBusy_ = false;
     });
@@ -641,7 +649,9 @@ void App::submitMfa(const std::string& code) {
         const discord::LoginResult r = api_.mfaTotp(ticket, code);
         if (cancel_) { loginBusy_ = false; return; }
         if (r.ok) { validateAndFinish(r.token); return; }
-        setLoginStatus(r.error.empty() ? "That code did not work" : r.error);
+        const std::string why = (r.error.empty() ? "That code did not work" : r.error) + (r.detail.empty() ? "" : " [" + r.detail + "]");
+        dcu::logf("two-factor sign-in failed: %s", why.c_str());
+        setLoginStatus(why);
         loginBusy_ = false;
     });
 }
@@ -845,12 +855,14 @@ void App::exchangeQrTicket(const std::string& ticket) {
         std::string snippet = r.body.substr(0, 300);
         for (char& c : snippet) if (c == '\n' || c == '\r') c = ' ';
         dcu::logf("QR ticket exchange: HTTP %d, answer: %s", r.status, snippet.c_str());
+        const std::string detail = r.status ? " [" + discord::apiErrorDetail(r.body, r.status) + "]" : "";
         djson::Json ej;
         if (djson::parse(r.body, ej, djson::kMaxSmallPayload) && djson::View(ej)["captcha_key"].valid()) {
             err = "Discord wants a captcha for this sign-in, which a Wii U cannot show. Try again in a few minutes, or sign in with a token.";
         } else if (r.status == 400 && (err.empty() || err.compare(0, 5, "HTTP ") == 0)) {
             err = "Discord refused the QR ticket (HTTP 400). Scan the code again and approve it right away; if it keeps happening, sign in with a token.";
         }
+        err += detail;
     }
     if (token.empty() || cancel_ || !qrWanted_) {
         dcu::logf("QR ticket exchange failed: %s", err.empty() ? "no token in the answer" : err.c_str());

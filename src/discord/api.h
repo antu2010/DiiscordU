@@ -30,6 +30,7 @@ struct LoginResult {
     bool totp = false;
     bool sms = false;
     bool captcha = false;     // Discord wants a captcha: cannot be solved on a console
+    std::string detail;       // on failure: apiErrorDetail() of the answer
     std::string error;
 };
 
@@ -87,6 +88,8 @@ private:
 // Pure helpers (host-tested).
 std::string apiErrorText(const std::string& body, int status);          // "Missing Access", "Login or password is invalid." ...
 LoginResult parseLoginResponse(int status, const std::string& body);
+// Everything an error answer says, for the sign-in screen and the log: "HTTP 400, code 50035, login: ... (INVALID_LOGIN)".
+std::string apiErrorDetail(const std::string& body, int status);
 // Percent-encodes everything except A-Z a-z 0-9 - _ . ~ (what an emoji needs to sit in a URL path).
 std::string urlEncode(const std::string& s);
 std::string buildMessageBody(const std::string& content, const std::string& replyToId, const std::string& nonce, const plugins::SendOptions& opt = plugins::SendOptions());

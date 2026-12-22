@@ -107,7 +107,8 @@ void removeAccount(Accounts& a, int index) {
 }
 
 std::string cleanToken(const std::string& raw) {
-    size_t a = 0, b = raw.size();
+    // Windows editors can put a UTF-8 byte order mark in front of token.txt; it is not part of the token.
+    size_t a = raw.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0, b = raw.size();
     auto junk = [](char c) { return isspace((unsigned char)c) || c == '"' || c == '\''; };
     while (a < b && junk(raw[a])) a++;
     while (b > a && junk(raw[b - 1])) b--;

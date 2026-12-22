@@ -1,6 +1,6 @@
 # DiiscordU - A Discord client for the Nintendo Wii U
 
-> **DiiscordU v1.0.1-beta** is out: get it from [Releases](https://github.com/antu2010/DiiscordU/releases/latest). It is still a beta, so expect bugs.
+> **DiiscordU v1.0.2-beta** is out: get it from [Releases](https://github.com/antu2010/DiiscordU/releases/latest). It is still a beta, so expect bugs.
 >
 > **Use a throw-away account.** Signing in with a user token / email is what third-party clients like this do, and it may go against Discord's Terms of Service. Accounts can get flagged. Do not use one you care about.
 >
@@ -15,7 +15,7 @@ The GamePad is the main interface: server rail, channel list, chat, voice panel 
 
 ## Install
 
-1. Download `DiiscordU-1.0.1-beta.zip` from [Releases](https://github.com/antu2010/DiiscordU/releases/latest).
+1. Download `DiiscordU-1.0.2-beta.zip` from [Releases](https://github.com/antu2010/DiiscordU/releases/latest).
 2. Unzip it onto the root of your SD card. The app ends up at `sd:/wiiu/apps/DiiscordU/diiscordu.wuhb`.
 3. Start your console with Aroma and open DiiscordU from the Wii U Menu.
 

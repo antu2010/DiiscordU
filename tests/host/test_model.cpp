@@ -237,6 +237,9 @@ int main() {
         CHECK(r.captcha && !r.ok && !r.error.empty());
         r = parseLoginResponse(400, R"({"errors":{"login":{"_errors":[{"code":"INVALID_LOGIN","message":"Login or password is invalid."}]}}})");
         CHECK(!r.ok && r.error == "Login or password is invalid.");
+        CHECK_STR(apiErrorDetail(R"({"code":50035,"message":"Invalid Form Body","errors":{"login":{"_errors":[{"code":"INVALID_LOGIN","message":"Login or password is invalid."}]}}})", 400),
+                  "HTTP 400, code 50035, Invalid Form Body; login: Login or password is invalid.");
+        CHECK_STR(apiErrorDetail("<html>bad gateway</html>", 502), "HTTP 502");
         r = parseLoginResponse(502, "<html>bad gateway</html>");
         CHECK(!r.ok && r.error.find("502") != std::string::npos);
         CHECK_STR(apiErrorText(R"({"message":"Missing Access","code":50001})", 403), "Missing Access");

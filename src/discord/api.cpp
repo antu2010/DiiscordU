@@ -61,11 +61,33 @@ std::string apiErrorText(const std::string& body, int status) {
     return "HTTP " + std::to_string(status);
 }
 
+std::string apiErrorDetail(const std::string& body, int status) {
+    std::string out = "HTTP " + std::to_string(status);
+    Json j;
+    if (!djson::parse(body, j, kMaxErrorBody) || !j.is_object()) return out;
+    const View v(j);
+    if (v["code"].isNumber()) out += ", code " + std::to_string(v.integer("code", 0));
+    if (v["message"].isString()) out += ", " + v.str("message", 200);
+    const auto errors = j.find("errors");
+    if (errors != j.end() && errors->is_object()) {
+        for (auto it = errors->begin(); it != errors->end(); ++it) {
+            const std::string why = findMessage(it.value());
+            if (!why.empty()) out += "; " + it.key() + ": " + why;
+        }
+    }
+    const auto captcha = j.find("captcha_key");
+    if (captcha != j.end() && captcha->is_array())
+        for (const auto& k : *captcha)
+            if (k.is_string()) out += ", " + k.get<std::string>();
+    return djson::truncateUtf8(out, 220);
+}
+
 LoginResult parseLoginResponse(int status, const std::string& body) {
     LoginResult r;
     Json j;
     if (!djson::parse(body, j, kMaxErrorBody) || !j.is_object()) {
         r.error = apiErrorText(body, status);
+        r.detail = apiErrorDetail(body, status);
         return r;
     }
     const View v(j);
@@ -85,6 +107,7 @@ LoginResult parseLoginResponse(int status, const std::string& body) {
     } else {
         r.error = apiErrorText(body, status);
     }
+    if (!r.ok && !r.mfaRequired) r.detail = apiErrorDetail(body, status);
     djson::wipe(j); // the token was in there
     return r;
 }
