@@ -41,6 +41,7 @@ static bool fakeOtp(uint8_t* out) {
 
 static app::App::Config configFor(int port, const std::string& dir) {
     app::App::Config c;
+    c.updateCheck = false;   // no real request to GitHub from a test
     c.apiBase = "https://gateway.test:" + std::to_string(port) + "/api/v10";
     c.gatewayUrl = "wss://gateway.test:" + std::to_string(port) + "/?v=10&encoding=json&compress=zlib-stream";
     c.remoteAuthUrl = "wss://gateway.test:" + std::to_string(port) + "/ra?v=2";

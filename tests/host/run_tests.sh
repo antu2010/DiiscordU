@@ -105,7 +105,7 @@ if want test_camera_wiiu; then
     fi
 fi
 run_audio test_engine "$HERE/test_engine.cpp" "$SRC/voice/engine.cpp" "$SRC/voice/echo_canceller.cpp" "$SRC/voice/rate_converter.cpp" "$SRC/util/log.cpp"
-run_audio test_sfx "$HERE/test_sfx.cpp" "$SRC/voice/sfx.cpp" "$SRC/voice/sfx_player.cpp" "$SRC/voice/engine.cpp" "$SRC/voice/echo_canceller.cpp" "$SRC/voice/rate_converter.cpp" "$SRC/app/settings.cpp" "$SRC/discord/presence.cpp" "$SRC/util/log.cpp"
+run_audio test_sfx "$HERE/test_sfx.cpp" "$SRC/voice/sfx.cpp" "$SRC/voice/sfx_player.cpp" "$SRC/voice/engine.cpp" "$SRC/voice/echo_canceller.cpp" "$SRC/voice/rate_converter.cpp" "$SRC/app/settings.cpp" "$SRC/util/led_pattern.cpp" "$SRC/discord/presence.cpp" "$SRC/util/log.cpp"
 run_dave() { # the VoiceClient tests: Opus, AECM and DAVE on top of the normal flags
     local name="$1"; shift
     want "$name" || return 0
@@ -119,9 +119,9 @@ run_dave test_voice_client "$HERE/test_voice_client.cpp" "$SRC/voice/video.cpp" 
 run_dave test_dave_video "$HERE/test_dave_video.cpp" "$SRC/voice/video.cpp" "$SRC/util/log.cpp"
 run test_voice      "$HERE/test_voice.cpp" "$SRC/voice/rate_converter.cpp" "$SRC/voice/rtp.cpp" "$SRC/voice/voice_proto.cpp"
 run test_emoji      "$HERE/test_emoji.cpp" "$SRC/discord/cdn.cpp" "$SRC/discord/presence.cpp"
-LOGIC_SRC="$SRC/ui/markdown.cpp $SRC/util/led_pattern.cpp $SRC/app/home_led.cpp $SRC/plugins/plugins.cpp $SRC/plugins/registry.cpp $SRC/plugins/builtin.cpp $SRC/app/settings.cpp $SRC/util/photo.cpp $SRC/util/shots.cpp $SRC/util/image_decode.cpp $SRC/app/image_cache.cpp $SRC/discord/gateway.cpp $(ls "$SRC"/discord/*.cpp "$SRC"/auth/*.cpp 2>/dev/null | grep -v gateway.cpp | tr '\n' ' ')"
+LOGIC_SRC="$SRC/util/version.cpp $SRC/util/update_check.cpp $SRC/ui/markdown.cpp $SRC/util/led_pattern.cpp $SRC/app/home_led.cpp $SRC/plugins/plugins.cpp $SRC/plugins/registry.cpp $SRC/plugins/builtin.cpp $SRC/app/settings.cpp $SRC/util/photo.cpp $SRC/util/shots.cpp $SRC/util/image_decode.cpp $SRC/app/image_cache.cpp $SRC/discord/gateway.cpp $(ls "$SRC"/discord/*.cpp "$SRC"/auth/*.cpp 2>/dev/null | grep -v gateway.cpp | tr '\n' ' ')"
 NET_SRC="$SRC/util/log.cpp $SRC/net/http.cpp $SRC/net/ws_client.cpp $SRC/net/ws_frame.cpp $SRC/net/secure_conn.cpp $SRC/net/tcp.cpp $SRC/net/resolver.cpp $SRC/net/tls_conn.cpp $SRC/net/tls_roots.cpp $SRC/net/dns_client.cpp"
-for name in test_markdown test_led test_plugins test_model test_auth test_json_safe test_token_storage test_rate_limit; do
+for name in test_markdown test_update test_led test_plugins test_model test_auth test_json_safe test_token_storage test_rate_limit; do
     [ -f "$HERE/$name.cpp" ] || continue
     run "$name" "$HERE/$name.cpp" $LOGIC_SRC $NET_SRC
 done
@@ -188,7 +188,7 @@ if [ -f "$HERE/test_ui.cpp" ] && want test_ui; then
         done
         ar rcs "$OUT/libimgui.a" "$OUT"/i_*.o
     fi
-    if $CXX $CXXFLAGS -I"$IMGUI" "$HERE/test_ui.cpp" "$SRC"/ui/app_ui.cpp "$SRC"/ui/desktop_ui.cpp "$SRC"/ui/settings_ui.cpp "$SRC"/ui/tv_ui.cpp "$SRC"/ui/call_ui.cpp "$SRC"/ui/theme_ui.cpp "$SRC"/ui/led_ui.cpp "$SRC"/util/led_pattern.cpp "$SRC"/app/home_led.cpp  "$SRC"/ui/profile_ui.cpp "$SRC"/ui/attach_ui.cpp "$SRC"/ui/dsn.cpp "$SRC"/ui/markdown.cpp "$SRC"/ui/fonts.cpp "$SRC"/auth/qr_code.cpp "$SRC"/util/log.cpp "$SRC"/discord/state.cpp "$SRC"/discord/parse.cpp "$SRC"/discord/cdn.cpp "$SRC"/discord/emoji_data.cpp "$SRC"/discord/presence.cpp "$SRC"/plugins/plugins.cpp "$SRC"/plugins/registry.cpp "$SRC"/plugins/builtin.cpp "$SRC"/app/settings.cpp \
+    if $CXX $CXXFLAGS -I"$IMGUI" "$HERE/test_ui.cpp" "$SRC"/ui/app_ui.cpp "$SRC"/ui/desktop_ui.cpp "$SRC"/ui/settings_ui.cpp "$SRC"/ui/tv_ui.cpp "$SRC"/ui/call_ui.cpp "$SRC"/ui/theme_ui.cpp "$SRC"/ui/led_ui.cpp "$SRC"/util/version.cpp "$SRC"/util/led_pattern.cpp "$SRC"/app/home_led.cpp  "$SRC"/ui/profile_ui.cpp "$SRC"/ui/attach_ui.cpp "$SRC"/ui/dsn.cpp "$SRC"/ui/markdown.cpp "$SRC"/ui/fonts.cpp "$SRC"/auth/qr_code.cpp "$SRC"/util/log.cpp "$SRC"/discord/state.cpp "$SRC"/discord/parse.cpp "$SRC"/discord/cdn.cpp "$SRC"/discord/emoji_data.cpp "$SRC"/discord/presence.cpp "$SRC"/plugins/plugins.cpp "$SRC"/plugins/registry.cpp "$SRC"/plugins/builtin.cpp "$SRC"/app/settings.cpp \
             -o "$OUT/test_ui" "$OUT/libimgui.a" $LIBS 2>"$OUT/test_ui.build.log"; then
         mkdir -p "${DCU_UI_PREVIEW:-/dev/null}" 2>/dev/null
         "$OUT/test_ui" $FONT || status=1
@@ -217,7 +217,7 @@ if [ -f "$HERE/test_tls_ws.cpp" ] && { want test_tls_ws || want test_images || w
                 fi
                 if [ -f "$HERE/test_images.cpp" ] && want test_images; then
                     echo "== test_images"
-                    if $CXX $CXXFLAGS "$HERE/test_images.cpp" "$SRC/app/image_cache.cpp" "$SRC/util/image_decode.cpp" $NET_SRC -o "$OUT/test_images" $LIBS 2>"$OUT/test_images.build.log"; then
+                    if $CXX $CXXFLAGS "$HERE/test_images.cpp" "$SRC/app/image_cache.cpp" "$SRC/util/version.cpp" "$SRC/util/image_decode.cpp" $NET_SRC -o "$OUT/test_images" $LIBS 2>"$OUT/test_images.build.log"; then
                         "$OUT/test_images" "$W" || status=1
                     else
                         echo "  BUILD FAILED (see $OUT/test_images.build.log)"; grep -E "error|undefined" "$OUT/test_images.build.log" | head -20; status=1

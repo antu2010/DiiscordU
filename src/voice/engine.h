@@ -6,12 +6,18 @@
 // encoder and kMaxSpeakers decoders (caller-supplied state memory, so Opus itself never mallocs), the jitter buffers, every
 // scratch buffer. begin()/end() only reset state. Nothing on the audio path allocates, so a call of any length cannot leak.
 //
+// LEAN BUILD (-DDCU_VOICE_LEAN, used by the Wii U plugin, which sits in RAM inside every game and the Wii U Menu): the big buffers
+// (~330 KB: Opus encoder + decoders, jitter buffers, both rings, the external queue) are NOT part of the static object. begin()
+// allocates them (false if there is no memory), release() frees them. Call release() only when nothing uses the Engine any more (the
+// media thread and the audio device are stopped). Without the macro nothing changes: they stay inline and release() does nothing.
+//
 // THREADS: begin/end/set* from the control thread; nextCapture/pushPacket/playbackTick from the ONE media thread; the mic ring's
 // producer is the platform mic thread; pullPlayback is the speaker callback. All cross-thread values are 32-bit atomics.
 #pragma once
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <new>
 
 #include "config.h"
 #include "echo_canceller.h"
@@ -34,14 +40,18 @@ public:
     enum class Capture { None, Silent, Voice };
 
     Engine();
-    bool begin();                 // false: Opus state would not fit / init failed
+    bool begin();                 // false: Opus state would not fit / init failed / (lean build) out of memory
     void end();
+    void release();               // lean build: free the big buffers (calls end() first). Otherwise a no-op.
     bool active() const { return active_.load(); }
 
     // ---- platform side
     void setMicRate(double hz);                         // what the mic really delivers (measured by the driver)
-    SpscRing<int16_t, kMicRingSamples>& micRing() { return mic_; }
-    size_t pullPlayback(int16_t* stereo, size_t frames);   // speaker callback: always fills `frames`, zero where there is no audio
+    SpscRing<int16_t, kMicRingSamples>& micRing() { return h_->mic; }   // lean build: valid from begin() to release() (check active())
+    size_t pullPlayback(int16_t* stereo, size_t frames);
+    // The speaker side keeps a cushion: output starts (and restarts after a gap) only once `cushionFrames()` ticks of audio are in the
+    // ring, so a tick that runs a few ms late finds audio still queued instead of a gap. It deepens by itself after repeated gaps.
+    int cushionFrames() const { return cushion_.load(); }   // speaker callback: always fills `frames`, zero where there is no audio
 
     // Something else to mix into what the speakers play (the ringtone and the notification ding while a call runs, see sfx.h). Skipped
     // while we are deafened. `fn` runs on the speaker callback: it must not block.
@@ -70,6 +80,11 @@ public:
     void setDeafened(bool d) { deafened_ = d; }
     bool muted() const { return muted_; }
     bool deafened() const { return deafened_; }
+    // The mic gate: a 20 ms frame whose peak (after echo cancelling and gain) is below this is silence and is not sent. Default 1036 = -30 dBFS.
+    void setMicGatePeak(int peak) { micGate_ = peak < 0 ? 0 : peak > 32767 ? 32767 : peak; }   // 0 = never gate
+    // How much mic audio may wait before the oldest is thrown away (ms). A game that hogs the CPU makes the media thread late; without a
+    // limit that lateness is added to what people hear. When more than `ms` is waiting, only the newest ms/2 is kept. 240 = the old behaviour.
+    void setMicMaxBacklogMs(int ms) { micMaxMs_ = ms < 40 ? 40 : ms > 500 ? 500 : ms; }
     void setMicGainPercent(int p) { micGain_ = p < 0 ? 0 : p > 400 ? 400 : p; }
     void setMasterVolumePercent(int p) { masterVol_ = p < 0 ? 0 : p > 300 ? 300 : p; }
     void setEchoCancel(bool on) { echoWanted_ = on; aec_.setEnabled(on); }
@@ -93,6 +108,26 @@ private:
         Jitter jitter;
         alignas(16) uint8_t mem[kOpusDecoderBytes];
     };
+    struct ExtPacket { uint32_t ssrc = 0; uint16_t seq = 0; uint16_t len = 0; bool drop = false; uint8_t data[400]; };
+#ifdef DCU_VOICE_LEAN
+    static constexpr int kExtQueue = 8;     // plugin: no Go Live streams, so this is only ever a trickle
+#else
+    static constexpr int kExtQueue = 48;
+#endif
+    // Everything big, in one block so the lean build can allocate and free it as a unit.
+    struct Heavy {
+        SpscRing<int16_t, kMicRingSamples> mic;
+        SpscRing<int16_t, kSpeakerRingFrames * 2> spk;
+        alignas(16) uint8_t encMem[kOpusEncoderBytes];
+        ExtPacket ext[kExtQueue];
+        Speaker speakers[kMaxSpeakers];
+    };
+#ifdef DCU_VOICE_LEAN
+    Heavy* h_ = nullptr;
+#else
+    Heavy heavy_;
+    Heavy* h_ = &heavy_;
+#endif
     Speaker* findSpeaker(uint32_t ssrc);
     Speaker* allocSpeaker(uint32_t ssrc);
 
@@ -103,11 +138,11 @@ private:
     bool encBad_ = false;
     std::atomic<bool> muted_{true}, deafened_{false}, transmitting_{false}, echoWanted_{true};
     std::atomic<int> micGain_{100}, masterVol_{100}, micLevel_{0}, micRawLevel_{0}, devLatencyMs_{40};
+    std::atomic<int> micGate_{1036}, micMaxMs_{240};
     double micRate_ = 32000;
     std::atomic<uint32_t> micRateGen_{0};
 
     // mic path
-    SpscRing<int16_t, kMicRingSamples> mic_;
     RateConverter conv_;
     uint32_t seenRateGen_ = 0;
     int16_t inBuf_[256];
@@ -117,19 +152,17 @@ private:
     int holdFrames_ = 0;
     EchoCanceller aec_;
     OpusEncoder* enc_ = nullptr;
-    alignas(16) uint8_t encMem_[kOpusEncoderBytes];
 
     // sound from other connections (pushExternal): a short queue, drained by the media thread
-    struct ExtPacket { uint32_t ssrc = 0; uint16_t seq = 0; uint16_t len = 0; bool drop = false; uint8_t data[400]; };
-    static constexpr int kExtQueue = 48;
     std::mutex extMu_;
-    ExtPacket ext_[kExtQueue];
     int extHead_ = 0, extCount_ = 0;
     void drainExternal();
 
     // playback path
-    Speaker speakers_[kMaxSpeakers];
-    SpscRing<int16_t, kSpeakerRingFrames * 2> spk_;
+    std::atomic<int> cushion_{kCushionMin};          // ticks of audio to hold before (re)starting the output
+    std::atomic<bool> spkStreaming_{false};          // the last tick wrote audio: a dry ring now is a gap, not just the end of speech
+    bool spkPrimed_ = false;                         // speaker thread only
+    uint32_t gapCalls_ = 0, gapCount_ = 0, calmCalls_ = 0;   // speaker thread only: callbacks since the last gap(s), for the adaptation
     int32_t mix_[kPlayFrame];
     int16_t dec_[kPlayFrame];
     int16_t far_[kEncodeFrame];

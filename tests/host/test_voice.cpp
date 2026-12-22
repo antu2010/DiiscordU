@@ -206,9 +206,41 @@ int main() {
         }
     }
 
+    // ---- jitter buffer sized from the measured arrival jitter
+    {
+        const uint8_t pk[] = {1, 2, 3, 4};
+        const uint8_t* d = nullptr; size_t n = 0;
+        // steady 20 ms arrivals: the depth stays at the floor
+        Jitter a;
+        uint32_t t = 1000;
+        uint16_t seq = 1;
+        for (int i = 0; i < 200; i++) { a.push(seq++, pk, sizeof(pk), t); t += 20; if (i >= 2) a.pop(&d, &n); }
+        CHECK_EQ(a.depth(), kJitterPrefill);
+        CHECK(a.jitterMs() <= 2);
+        // rough network (arrivals 0..60 ms off the rhythm): it deepens by itself, within its limit
+        Jitter b;
+        t = 1000; seq = 1;
+        uint32_t r = 7;
+        for (int i = 0; i < 400; i++) {
+            r = r * 1664525u + 1013904223u;
+            const uint32_t wob = (r >> 16) % 60;
+            b.push(seq, pk, sizeof(pk), 1000 + (uint32_t)i * 20 + wob);
+            seq++;
+            if (i >= 3) b.pop(&d, &n);
+        }
+        CHECK(b.depth() > kJitterPrefill);
+        CHECK(b.depth() <= kJitterAdaptMax);
+        const int rough = b.depth();
+        // ...and shallower again after a few seconds of calm (the old rule needed 10 s per frame)
+        t = 1000 + 400 * 20 + 100;
+        for (int i = 0; i < 400; i++) { b.push(seq++, pk, sizeof(pk), t); t += 20; b.pop(&d, &n); }
+        CHECK(b.depth() < rough);
+        CHECK_EQ(b.depth(), kJitterPrefill);
+    }
+
     // ---- jitter buffer
     {
-        Jitter j;
+        Jitter j; j.setLimits(2, kJitterAdaptMax);
         const uint8_t* d = nullptr;
         size_t n = 0;
         uint8_t f[4] = {1, 2, 3, 4};
@@ -237,12 +269,12 @@ int main() {
         CHECK_EQ(last, (int)Jitter::Nothing);
         CHECK(!j.active());
         // a stream that jumps far ahead is followed, wrapping sequence numbers included
-        Jitter w;
+        Jitter w; w.setLimits(2, kJitterAdaptMax);
         w.push(65534, f, 4); w.push(65535, f, 4); w.push(0, f, 4); w.push(1, f, 4);
         int frames = 0;
         for (int i = 0; i < 4; i++) if (w.pop(&d, &n) == Jitter::Frame) frames++;
         CHECK_EQ(frames, 4);
-        Jitter k;
+        Jitter k; k.setLimits(2, kJitterAdaptMax);
         k.push(10, f, 4); k.push(11, f, 4);
         k.push(5000, f, 4); k.push(5001, f, 4);
         CHECK_EQ(k.pop(&d, &n), (int)Jitter::Frame);

@@ -1,3 +1,4 @@
+#include "../util/version.h"
 #include "api.h"
 #include "../plugins/send_options.h"
 #include "upload.h"
@@ -127,7 +128,7 @@ ApiResult Api::requestBody(const std::string& method, const std::string& path, c
         req.url = base_ + path;
         req.timeoutSeconds = timeoutSeconds;
         req.cancelled = cancel_;
-        req.headers = {{"User-Agent", "DiiscordU/0.1 (Nintendo Wii U)"}, {"Accept", "application/json"}, {"Accept-Language", "en-US"}};
+        req.headers = {{"User-Agent", dcu::userAgent()}, {"Accept", "application/json"}, {"Accept-Language", "en-US"}};
         if (!token_.empty()) req.headers.emplace_back("Authorization", token_);
         if (!contentType.empty()) {
             req.headers.emplace_back("Content-Type", contentType);

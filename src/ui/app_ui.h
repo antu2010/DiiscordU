@@ -74,7 +74,17 @@ struct Prefs {
     int ledCallPreset = 3;
     led::HwConfig ledHw;
     led::Pattern ledCustom;
+    bool checkUpdates = true;        // ask GitHub about a newer release at start
     bool markReadOnDiscord = true;   // reading a channel / "mark as read" is also told to Discord
+};
+
+// Is there a newer release on GitHub? Only ever told to the user: the app downloads and installs nothing.
+struct UpdateInfo {
+    enum State { Idle = 0, Checking, UpToDate, Available, Failed };
+    int state = Idle;
+    std::string latest;    // Available: the release's tag, "v1.0.1"
+    std::string url;       // Available: its page on github.com
+    std::string error;     // Failed: why
 };
 
 // Video that is being watched: the GPU texture to draw (valid until the next call that returns a different one) and how old its picture is.
@@ -181,6 +191,9 @@ public:
     virtual const plugins::Registry& pluginRegistry() { static plugins::Registry none; return none; }
     virtual void setPrefs(const Prefs& /*p*/) {}
     virtual void testSound(bool /*ringtone*/) {}
+    virtual UpdateInfo updateInfo() { return UpdateInfo(); }
+    virtual void checkForUpdates() {}                                   // starts a check in the background (Settings > Advanced)
+    virtual std::string takeUpdateNotice() { return std::string(); }    // "" or the one-time "an update is available" line for a toast
     // Home button LED: the user pressed or touched something (a message light may go out); the editor plays a pattern for a few seconds.
     virtual void userActive() {}
     virtual void ledPreview(const led::Pattern& /*p*/) {}
@@ -255,6 +268,8 @@ public:
     const std::string& callFocus() const { return callFocus_; }
     bool colorPickerOpen() const { return colorOpen_; }
     bool ledEditorOpen() const { return ledEditOpen_; }
+    std::vector<SettingsItem> settingsItemsForTest() { return settingsItemsNow(); }
+    void activateButtonForTest(int id) { activateButton(id); }
     const led::Pattern& ledDraft() const { return ledDraft_; }
     const theme::Prefs& themeNow() const { return theme_; }
     bool noticeShown() const { return noticeKind_ != 0; }
@@ -501,6 +516,7 @@ private:
     void ledEdit(int op, int row, int arg);           // op: 0 select, 1 on/off, 2 +/- (arg in steps of kStepMs), 3 add, 4 delete, 5 done
     void ledCommit();                                  // saves the draft as the custom animation and plays it on the LED
     std::vector<SettingsItem> ledPageItems();
+    std::string aboutLabel_, aboutHint_;               // the Advanced page's version row
     bool colorOpen_ = false;
     int colorTarget_ = 0, colorSel_ = 0;
     float pickH_ = 0, pickS_ = 0, pickV_ = 1;
@@ -533,6 +549,8 @@ private:
     float logoutArm_ = 0.0f;         // Log Out needs a second tap within a few seconds
     std::string sliderUser_;
     std::string toast_;
+    std::string infoToast_;           // the text of the neutral (update notice) toast; any other toast is shown as an error
+    std::string updateLabel_, updateHint_;   // the Advanced page's update row (kept alive for the frame)
     float toastLeft_ = 0;
     std::vector<Hit> hits_;
     // message views + scroll

@@ -49,6 +49,7 @@ public:
         auth::OtpReader otpReader;       // empty: the console's OTP through libmocha
         std::string screenshotDir = DCU_SD_ROOT "/wiiu/screenshots";   // the Aroma screenshot plugin's folder
         std::function<std::unique_ptr<video::ICamera>()> makeCamera;    // empty: the console's camera (tests inject one)
+        bool updateCheck = true;     // false: no automatic check at start (tests; the setting can also turn it off)
         int imageStartDelayMs = 0;   // see ImageCache::Config::startDelayMs
     };
 
@@ -158,6 +159,9 @@ public:
     void loadOlder(const std::string& channelId) override;
     void sendMessage(const std::string& channelId, const std::string& text, const std::string& replyToId) override;
     std::string takeError() override;
+    ui::UpdateInfo updateInfo() override;
+    void checkForUpdates() override;
+    std::string takeUpdateNotice() override;
     bool prompt(const char16_t* hint, const std::string& initial, bool password, std::string& out) override;
 
 private:
@@ -173,6 +177,9 @@ private:
     void setConn(ui::ConnInfo::Kind kind, const std::string& detail);
     void setLoginStatus(const std::string& s);
     void pushError(const std::string& s);
+    static void updateMain(void* self);
+    void updateLoop();
+    void startUpdateCheck(bool atStart);   // no-op while one is running
     void saveAccounts();
     void saveSettings();
     void validateAndFinish(const std::string& token);
@@ -196,6 +203,12 @@ private:
     util::Thread gatewayThread_, restThread_;
     // the camera photo
     util::Thread photoThread_;
+    // the update check (GitHub's releases list; only tells the user, never downloads)
+    util::Thread updateThread_;
+    std::atomic<bool> updateBusy_{false};
+    bool updateAtStart_ = false;          // the running check is the automatic one (it may raise the one-time notice)
+    ui::UpdateInfo updateInfo_;           // uiMu_
+    std::string updateNotice_;            // uiMu_: waiting to be shown once
     std::mutex photoMu_;
     ui::PhotoInfo photo_;
     std::atomic<bool> photoCancel_{false};
@@ -271,6 +284,7 @@ private:
     auth::RsaKey qrKey_;                 // written by the REST thread, then qrKeyReady_ is set; read by the gateway thread
     std::atomic<bool> qrWanted_{false};
     std::atomic<bool> qrKeyReady_{false};
+    std::atomic<bool> qrTicketBusy_{false};   // a ticket is being exchanged for the token: no second QR session meanwhile
     std::atomic<bool> logging_{true};
     std::mutex setMu_;                  // settings_
     Settings settings_;

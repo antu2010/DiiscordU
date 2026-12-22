@@ -36,6 +36,7 @@ struct Settings {
     // Account storage (Settings > Account). Off: when the console OTP cannot be read, the token lives in RAM for this session only.
     // On: it is written to sd:/diiscordu/auth.json as PLAIN TEXT instead (see auth/token_storage.h).
     bool allowPlaintextToken = false;
+    bool checkUpdates = true;               // ask GitHub once per start whether a newer release exists (Settings > Advanced); only tells, never downloads
     bool markReadOnDiscord = true;          // opening a channel / "mark as read" also tells Discord (so other devices clear their badges)
     ui::theme::Prefs theme;                 // Settings > Appearance
     std::map<std::string, int> userVolume;  // user id -> percent (0..200) for people whose volume is not 100

@@ -18,6 +18,7 @@ enum SettingsId {
     SID_NotifyMessages = 20, SID_SoundNotification = 21, SID_SoundRingtone = 22, SID_SoundVolume = 23, SID_TestDing = 24, SID_TestRing = 25,
     SID_MarkReadDiscord = 26,
     SID_LedMessage = 40, SID_LedMessagePreset = 41, SID_LedCall = 42, SID_LedCallPreset = 43, SID_LedEdit = 44, SID_LedTestMessage = 45, SID_LedTestCall = 46,
+    SID_About = 51, SID_CheckUpdates = 52, SID_CheckNow = 53,
     SID_PluginBase = 400,                                       // Plugins: one toggle per registered plugin (SID_PluginBase + index)
     SID_SdLog = 30, SID_Reconnect = 31,
     SID_PickH = 200, SID_PickS = 201, SID_PickV = 202,          // the colour picker's sliders
@@ -30,6 +31,7 @@ struct SettingsItem { SettingsItemKind kind; int id; const char* label; const ch
 
 static const int kSettingsPageCount = 7;
 static const int kPluginsPage = 4;      // generated from the plugin registry
+static const int kAdvancedPage = 6;    // + an "about" row added by AppUi::settingsItemsNow (version and build time)
 static const int kLedPage = 5;         // Home LED: built by AppUi::settingsItemsNow (the labels show the chosen animations)
 static const int kAppearancePage = 1;   // drawn by theme_ui.cpp, not from settingsItems()
 inline const char* settingsPageLabel(int page) {
@@ -58,7 +60,8 @@ inline std::vector<SettingsItem> settingsItems(int page) {
     case 4: return {};   // Plugins: generated from the registry (pluginItems)
     case 5: return {};   // Home LED: built by AppUi (the labels name the chosen animations)
     default: return {{SI_Toggle, SID_SdLog, "Save a log to the SD card", "diiscordu-log.txt, for finding bugs."},
-                     {SI_Button, SID_Reconnect, "Reconnect to Discord", "Drops the connection and signs in again."}};
+                     {SI_Button, SID_Reconnect, "Reconnect to Discord", "Drops the connection and signs in again."},
+                     {SI_Toggle, SID_CheckUpdates, "Check for updates at start", "Asks github.com once when the app starts whether a newer release exists. It only tells you; you update by hand."}};
     }
 }
 

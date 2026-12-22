@@ -1,6 +1,7 @@
 // Drives the real AppUi with a fake Host and renders every screen through ImGui + a software rasteriser:
 // checks behaviour (navigation, opening a channel, the GamePad's "show messages", typing, touch) and, with
 // DCU_UI_PREVIEW=<dir>, writes each screen as an image for eyeballing the design.
+#include "util/version.h"
 #include "check.h"
 #include <algorithm>
 #include "soft_render.h"
@@ -141,6 +142,12 @@ struct FakeHost : Host {
     void loadOlder(const std::string& id) override { log.push_back("older:" + id); }
     void sendMessage(const std::string& id, const std::string& t, const std::string& r) override { log.push_back("send:" + id + ":" + t + ":" + r); }
     std::string takeError() override { std::string e; e.swap(error); return e; }
+    UpdateInfo upd;                                // what updateInfo() reports
+    std::string updateNote;                        // the one-time notice takeUpdateNotice() hands out
+    int updateChecks = 0;                          // how often the UI asked for a check
+    UpdateInfo updateInfo() override { return upd; }
+    void checkForUpdates() override { updateChecks++; }
+    std::string takeUpdateNotice() override { std::string n; n.swap(updateNote); return n; }
     bool prompt(const char16_t*, const std::string&, bool, std::string& out) override {
         if (promptAnswers.empty()) return false;
         out = promptAnswers.front();
@@ -1115,6 +1122,72 @@ int main(int argc, char** argv) {
         ui.update(pressed(pad::A), 1 / 60.f);            // send
         CHECK(h.did("send:106:~~edited~~:"));
         CHECK(ui.overlay() == AppUi::Overlay::None);
+    }
+
+    // ---------------------------------------------------------------- Settings > Advanced shows the version and build time
+    {
+        FakeHost h;
+        load(h);
+        AppUi ui(h);
+        auto tap = [&](float x, float y) {
+            render([&] { ui.drawDrc(); }, "68_about_frame");
+            ui.update(touch(x, y, true), 1 / 60.f);
+            ui.update(touch(x, y, false), 1 / 60.f);
+        };
+        tap(42, 674);
+        tap(150, 72 + 6 * 64 + 28);                      // Advanced
+        CHECK_EQ(ui.settingsPage(), 6);
+        both(ui, h, "68_about");
+        const std::vector<SettingsItem> items = ui.settingsItemsForTest();
+        CHECK(!items.empty());
+        CHECK(items.size() >= 2);
+        const SettingsItem& about = items[items.size() - 2];
+        CHECK_STR(about.label, (std::string("DiiscordU ") + dcu::version()).c_str());
+        CHECK_STR(about.hint, (std::string("Built ") + dcu::buildTime()).c_str());
+        CHECK(std::string(dcu::userAgent()).find(dcu::version()) != std::string::npos);
+        CHECK(dcu::versionLine().find(dcu::buildTime()) != std::string::npos);
+    }
+
+    // ---------------------------------------------------------------- Settings > Advanced: the update row and the update toast
+    {
+        FakeHost h;
+        load(h);
+        AppUi ui(h);
+        auto tap = [&](float x, float y) {
+            render([&] { ui.drawDrc(); }, "68b_update_frame");
+            ui.update(touch(x, y, true), 1 / 60.f);
+            ui.update(touch(x, y, false), 1 / 60.f);
+        };
+        tap(42, 674);
+        tap(150, 72 + 6 * 64 + 28);                      // Advanced
+        CHECK_EQ(ui.settingsPage(), 6);
+        auto row = [&] { return ui.settingsItemsForTest().back(); };
+        CHECK_EQ(row().id, (int)SID_CheckNow);
+        CHECK_STR(row().label, "Check for updates now");
+        h.upd.state = UpdateInfo::Checking;
+        CHECK(std::string(row().label).find("Checking") != std::string::npos);
+        h.upd.state = UpdateInfo::UpToDate;
+        CHECK(std::string(row().hint).find("latest version") != std::string::npos);
+        h.upd.state = UpdateInfo::Failed;
+        h.upd.error = "no answer";
+        CHECK(std::string(row().hint).find("no answer") != std::string::npos);
+        h.upd.state = UpdateInfo::Available;
+        h.upd.latest = "v1.0.1";
+        CHECK_STR(row().label, "Update available: v1.0.1");
+        CHECK(std::string(row().hint).find("install it yourself") != std::string::npos);   // the user is told to update by hand
+        both(ui, h, "68b_update_available");
+        // the toggle is on the page too, and pressing the row asks the host for a check
+        bool toggle = false;
+        for (const SettingsItem& it : ui.settingsItemsForTest()) toggle = toggle || it.id == (int)SID_CheckUpdates;
+        CHECK(toggle);
+        CHECK_EQ(h.updateChecks, 0);
+        ui.activateButtonForTest(SID_CheckNow);
+        CHECK_EQ(h.updateChecks, 1);
+        // the notice becomes a toast, shown once
+        h.updateNote = "Update available: v1.0.1. Download it from GitHub and install it yourself (Settings > Advanced).";
+        ui.update(touch(0, 0, false), 1 / 60.f);
+        CHECK(h.updateNote.empty());                     // taken
+        both(ui, h, "68b_update_toast");
     }
 
     // ---------------------------------------------------------------- Home button LED: the page and the custom animation editor

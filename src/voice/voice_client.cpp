@@ -19,9 +19,25 @@ constexpr uint32_t kStreamSsrcSalt = 0x57E4A11Bu; }
 namespace {
 constexpr int kJoinTimeoutMs = 20000;
 constexpr int kMaxInvalidRetries = 3;
-constexpr uint32_t kMediaStackBytes = 512 * 1024;    // Opus encode + decode use a lot of stack
+// Thread stacks. The Wii U plugin (-DDCU_VOICE_LEAN) runs inside a game, where RAM is scarce, so it asks for smaller ones; override with
+// -DDCU_VOICE_MEDIA_STACK_KB=.. / -DDCU_VOICE_CONTROL_STACK_KB=.. (raise them if a call crashes right after joining).
+#ifndef DCU_VOICE_MEDIA_STACK_KB
+#ifdef DCU_VOICE_LEAN
+#define DCU_VOICE_MEDIA_STACK_KB 256
+#else
+#define DCU_VOICE_MEDIA_STACK_KB 512
+#endif
+#endif
+#ifndef DCU_VOICE_CONTROL_STACK_KB
+#ifdef DCU_VOICE_LEAN
+#define DCU_VOICE_CONTROL_STACK_KB 512
+#else
+#define DCU_VOICE_CONTROL_STACK_KB 768
+#endif
+#endif
+constexpr uint32_t kMediaStackBytes = DCU_VOICE_MEDIA_STACK_KB * 1024;    // Opus encode + decode use a lot of stack
 constexpr uint8_t kVideoPayloadType = 103, kVideoRtxPayloadType = 104;   // what selectProtocol announces for H.264 and its retransmissions
-constexpr uint32_t kControlStackBytes = 768 * 1024;
+constexpr uint32_t kControlStackBytes = DCU_VOICE_CONTROL_STACK_KB * 1024;
 
 // Native Discord UDP RTP extension IDs (voice protocol v8). Video packets need a
 // playout-delay element and the RID that was offered in Identify.

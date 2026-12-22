@@ -41,8 +41,24 @@ set_source_files_properties(${DCU_AECM_SOURCES} PROPERTIES COMPILE_FLAGS "-w -I$
 set_source_files_properties(${DCU_DAVE_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/src/voice/dave_session.cpp PROPERTIES COMPILE_FLAGS
     "-w -fexceptions -frtti -DWITH_MBEDTLS -DDCU_WIIU_ENTROPY ${DCU_DAVE_INCLUDES}")
 
+# ---- version: the VERSION file is the one place to change it. gen/buildinfo.h (version + build time) is rewritten before every build.
+set(DCU_GEN_DIR ${CMAKE_BINARY_DIR}/gen)
+execute_process(COMMAND ${CMAKE_COMMAND} -DSRC_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DBIN_DIR=${CMAKE_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/stamp.cmake
+                RESULT_VARIABLE DCU_STAMP_RESULT)
+if(NOT DCU_STAMP_RESULT EQUAL 0)
+    message(FATAL_ERROR "cmake/stamp.cmake failed: check the VERSION file")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)
+add_custom_target(dcu_buildinfo ALL
+    COMMAND ${CMAKE_COMMAND} -DSRC_DIR=${CMAKE_CURRENT_SOURCE_DIR} -DBIN_DIR=${CMAKE_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/stamp.cmake
+    BYPRODUCTS ${DCU_GEN_DIR}/buildinfo.h
+    COMMENT "Version stamp")
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/util/version.cpp PROPERTIES OBJECT_DEPENDS ${DCU_GEN_DIR}/buildinfo.h)
+
 add_executable(diiscordu
     src/main.cpp
+    src/util/version.cpp
+    src/util/update_check.cpp
     src/ui/markdown.cpp
     src/ui/led_ui.cpp
     src/util/led_pattern.cpp
@@ -162,6 +178,9 @@ else()
     message(STATUS "x264 not found under portlibs/ppc -- building without camera sending")
 endif()
 target_link_libraries(diiscordu wut SDL2 z ${DCU_MOCHA_LIB})
+
+add_dependencies(diiscordu dcu_buildinfo)
+target_include_directories(diiscordu PRIVATE ${DCU_GEN_DIR})
 
 wut_create_rpx(diiscordu)
 

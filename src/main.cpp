@@ -2,6 +2,7 @@
 //
 // main() only wires things together: logging, process lifecycle (WHBProc), controllers, the display (GX2 + ImGui),
 // the App core (network threads + state) and the screens, then runs one loop: read input, update, draw TV + GamePad.
+#include "util/version.h"
 #include <coreinit/debug.h>
 #include <coreinit/time.h>
 #include <whb/log.h>
@@ -33,7 +34,7 @@ int main(int argc, char** argv) {
     WHBLogUdpInit();
     WHBProcInit();
     input::init();
-    OSReport("DiiscordU: build %s %s\n", __DATE__, __TIME__);
+    OSReport("DiiscordU: %s\n", dcu::versionLine().c_str());
 
     // The SD-card log (sd:/wiiu/apps/DiiscordU/diiscordu-log.txt) is ON by default while the app is young; the menu
     // switches it off (that creates an empty "nolog" file next to it, which is checked here at start-up).

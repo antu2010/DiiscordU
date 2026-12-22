@@ -11,3 +11,7 @@ Nuova cartella/
 *.patch
 *:Zone.Identifier
 icon.png.old
+
+# Release packaging
+dist/
+*.zip

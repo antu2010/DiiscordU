@@ -1,11 +1,6 @@
-
-
-# WARNING README AND CODE ARE CURRENTLY A FEW DAYS OUT OF DATE, I JUST NOTICED AND TONORROW IT WILL BE FIXED
-
-
 # DiiscordU - A Discord client for the Nintendo Wii U
 
-> **DiiscordU beta v0.7.0** DiiscordU is currently in beta, a build will be released once i confirm all the listed features work. you can still build the current code
+> **DiiscordU v1.0.0-beta** is out: get it from [Releases](https://github.com/antu2010/DiiscordU/releases/latest). It is still a beta, so expect bugs.
 >
 > **Use a throw-away account.** Signing in with a user token / email is what third-party clients like this do, and it may go against Discord's Terms of Service. Accounts can get flagged. Do not use one you care about.
 >
@@ -17,6 +12,19 @@ DiiscordU has a desktop-style interface on the GamePad and a separate interface 
 
 The GamePad is the main interface: server rail, channel list, chat, voice panel and your own account panel. The TV can show the current chat, the call with everybody as cards, or a full-screen Go Live stream. It follows calls and streams automatically, but you can also switch views with **-** or the TV button in the chat header.
 
+
+## Install
+
+1. Download `DiiscordU-1.0.0-beta.zip` from [Releases](https://github.com/antu2010/DiiscordU/releases/latest).
+2. Unzip it onto the root of your SD card. The app ends up at `sd:/wiiu/apps/DiiscordU/diiscordu.wuhb`.
+3. Start your console with Aroma and open DiiscordU from the Wii U Menu.
+
+DiiscordU asks GitHub once per start whether a newer release exists. It only tells you, it never downloads or installs anything. You can turn this off in **Settings → Advanced**.
+
+## Companion projects
+
+* **[DiiscordU-Voice](https://github.com/antu2010/DiiscordU-Voice)**: an Aroma plugin for voice calls and message notifications while you play.
+* **[AudioBridge](https://github.com/antu2010/WiiU-AudioBridge)**: the audio module the plugin needs.
 
 ## Current status
 
@@ -42,8 +50,7 @@ The GamePad is the main interface: server rail, channel list, chat, voice panel 
 
 * ❌ Sending a Go Live desktop / screen share. The GamePad camera is supported, but capturing the Wii U screen and broadcasting it as a Go Live stream is a different feature.
 * ❌ Full thread and forum-channel navigation
-* ❌ Rich Discord Markdown formatting in messages
-* ❌ Full sticker rendering (some sticker information can be shown, but stickers are not rendered as normal image messages)
+* ❌ Full sticker rendering (stickers you receive are not shown as normal image messages)
 * ❌ SMS-based MFA
 * ❌ Completing Discord CAPTCHA challenges in the console UI. QR login or a token is the alternative when email/password login gets blocked by a CAPTCHA.
 
@@ -118,7 +125,29 @@ Tokens are encrypted by default and stored separately from the normal Wii U home
 * View embed cards with their provider, title, description and image where available.
 * See typing indicators, user mentions, role mentions and channel mentions.
 
-Discord Markdown is not rendered as rich text yet. Markdown links are simplified to their visible text / URL, and custom server emoji typed inside a message appear as `:name:`. The emoji picker and reaction UI can still show custom emoji as images. GIFs are shown as image previews; animated playback is not supported by the image viewer.
+Messages are shown with Discord Markdown: bold, italic, underline, strikethrough, inline code and code blocks, spoilers, links, headings, small text, quotes and lists. Emoji are drawn as [Twemoji](https://github.com/jdecked/twemoji) pictures. Custom server emoji typed inside a message appear as `:name:`, but the emoji picker and reactions show them as images. GIFs are shown as image previews; animated playback is not supported by the image viewer.
+
+## Built-in plugins
+
+Turn these on in **Settings → Plugins**. All of them are off by default.
+
+| Plugin | What it does |
+|---|---|
+| Silent typing | Others never see "is typing..." while you write |
+| Message logger | Messages deleted by others stay in the chat, marked, and edited ones remember what they said before (until you leave the channel or restart) |
+| No reply ping | Replying does not @ping the person you reply to |
+| Silent messages | Everything you send causes no notification for the others |
+| Markdown preview | Formatted messages are shown rendered before sending |
+| Anonymous file names | Pictures are sent under a random file name |
+| Clean links | Removes tracking parts from links you send |
+| Fake emoji | Sends other servers' emoji as picture links, without Nitro |
+| Fake stickers | Adds a Stickers tab and sends stickers as picture links |
+
+These change how your account behaves and may go against Discord's Terms of Service. To write your own, see [`docs/PLUGINS.md`](docs/PLUGINS.md). They are separate from the Aroma plugin [DiiscordU-Voice](https://github.com/antu2010/DiiscordU-Voice).
+
+## Home button LED
+
+**Settings → Home LED** can light the GamePad's Home button LED for new messages and animate it while a call rings. Pick steady, pulse, double blink, fast blink, or draw your own pattern.
 
 ## Unread messages and notifications
 
@@ -265,6 +294,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel 4
 ./tools/check_wiiu_build.sh
 ```
+
+The version number comes from the `VERSION` file.
 
 CMake produces `diiscordu.rpx`. If `wuhbtool` is installed (normally with `wiiu-dev`), it also creates `build/diiscordu.wuhb` for launching from the Aroma Wii U Menu. Use `-DCMAKE_BUILD_TYPE=Debug` for a debug build.
 

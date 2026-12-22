@@ -112,6 +112,7 @@ bool loadSettings(const std::string& path, Settings& out) {
     boolOf("receive_video", out.receiveVideo);
     boolOf("allow_plaintext_token", out.allowPlaintextToken);
     boolOf("mark_read_on_discord", out.markReadOnDiscord);
+    boolOf("check_updates", out.checkUpdates);
     boolOf("led_message", out.ledMessage);
     boolOf("led_call", out.ledCall);
     intOf("led_message_preset", out.ledMessagePreset, 0, led::kPresetCount - 1);
@@ -159,6 +160,7 @@ bool saveSettings(const std::string& path, const Settings& s) {
     j["receive_video"] = s.receiveVideo;
     j["allow_plaintext_token"] = s.allowPlaintextToken;
     j["mark_read_on_discord"] = s.markReadOnDiscord;
+    j["check_updates"] = s.checkUpdates;
     j["led_message"] = s.ledMessage;
     j["led_call"] = s.ledCall;
     j["led_message_preset"] = s.ledMessagePreset;

@@ -1,3 +1,4 @@
+#include "../util/version.h"
 #include "image_cache.h"
 
 #include <algorithm>
@@ -183,7 +184,7 @@ void ImageCache::workerLoop() {
             req.url = url;
             req.timeoutSeconds = 20;
             req.maxBytes = cfg_.maxDownload;
-            req.headers = {{"User-Agent", "DiiscordU/0.1 (Nintendo Wii U)"}, {"Accept", "image/png,image/jpeg,image/gif,*/*;q=0.5"}};
+            req.headers = {{"User-Agent", dcu::userAgent()}, {"Accept", "image/png,image/jpeg,image/gif,*/*;q=0.5"}};
             req.cancelled = [this] { std::lock_guard<std::mutex> l(mu_); return stop_; };
             const net::HttpResponse r = session.request(req);
             ok = r.ok && r.status == 200;

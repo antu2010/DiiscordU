@@ -1,3 +1,5 @@
+#include "../util/version.h"
+#include "../util/update_check.h"
 #include "app.h"
 
 #include <set>
@@ -14,6 +16,7 @@
 #include "../util/log.h"
 #include "../voice/voice_proto.h"
 #include <ctime>
+#include "../net/http.h"
 #include "../net/net_time.h"
 #include "../net/resolver.h"
 #include "../net/udp.h"
@@ -93,6 +96,94 @@ std::string App::takeError() {
     std::string e;
     e.swap(error_);
     return e;
+}
+
+// ------------------------------------------------------------------------------------------------ update check
+
+ui::UpdateInfo App::updateInfo() {
+    std::lock_guard<std::mutex> l(uiMu_);
+    return updateInfo_;
+}
+
+std::string App::takeUpdateNotice() {
+    std::lock_guard<std::mutex> l(uiMu_);
+    std::string n;
+    n.swap(updateNotice_);
+    return n;
+}
+
+void App::checkForUpdates() { startUpdateCheck(false); }
+
+void App::startUpdateCheck(bool atStart) {
+    if (updateBusy_.exchange(true)) return;   // one at a time
+    updateThread_.join();                      // the previous one has finished (it cleared updateBusy_ as its last act)
+    updateAtStart_ = atStart;
+    {
+        std::lock_guard<std::mutex> l(uiMu_);
+        updateInfo_ = ui::UpdateInfo();
+        updateInfo_.state = ui::UpdateInfo::Checking;
+    }
+    if (!updateThread_.start(&App::updateMain, this, 384 * 1024)) {   // Mbed TLS handshake: a roomy stack
+        std::lock_guard<std::mutex> l(uiMu_);
+        updateInfo_.state = ui::UpdateInfo::Failed;
+        updateInfo_.error = "could not start the check";
+        updateBusy_ = false;
+    }
+}
+
+void App::updateMain(void* self) { static_cast<App*>(self)->updateLoop(); }
+
+void App::updateLoop() {
+    // At start, let the sign-in go first: it needs the same slow TLS handshakes and the same CPU.
+    if (updateAtStart_) {
+        for (int i = 0; i < 100 && !stop_; i++) nettime::sleepMs(100);
+    }
+    ui::UpdateInfo result;
+    std::string notice;
+    if (stop_) {
+        result.state = ui::UpdateInfo::Idle;
+    } else {
+        net::HttpRequest req;
+        req.url = dcu::update::kReleasesApi;
+        req.timeoutSeconds = 20;
+        req.maxBytes = 1024u * 1024u;
+        req.headers = {{"User-Agent", dcu::userAgent()}, {"Accept", "application/vnd.github+json"}};
+        req.cancelled = [this] { return stop_.load(); };
+        dcu::logf("update check: asking GitHub (this is %s)", dcu::version());
+        const net::HttpResponse r = net::httpRequest(req);
+        std::string err;
+        dcu::update::Release rel;
+        if (!r.ok) {
+            result.state = ui::UpdateInfo::Failed;
+            result.error = r.error.empty() ? "no answer" : r.error;
+        } else if (r.status == 403 || r.status == 429) {
+            result.state = ui::UpdateInfo::Failed;
+            result.error = "GitHub is limiting requests, try later";
+        } else if (r.status != 200) {
+            result.state = ui::UpdateInfo::Failed;
+            result.error = "GitHub answered HTTP " + std::to_string(r.status);
+        } else if (dcu::update::newestUpdate(r.body, dcu::version(), rel, err)) {
+            result.state = ui::UpdateInfo::Available;
+            result.latest = rel.tag;
+            result.url = rel.url;
+            if (updateAtStart_)
+                notice = "Update available: " + rel.tag + ". Download it from GitHub and install it manually.";
+        } else if (!err.empty()) {
+            result.state = ui::UpdateInfo::Failed;
+            result.error = err;
+        } else {
+            result.state = ui::UpdateInfo::UpToDate;
+        }
+        if (result.state == ui::UpdateInfo::Available) dcu::logf("update check: %s is available", result.latest.c_str());
+        else if (result.state == ui::UpdateInfo::UpToDate) dcu::logf("update check: up to date");
+        else dcu::logf("update check: failed: %s", result.error.c_str());
+    }
+    {
+        std::lock_guard<std::mutex> l(uiMu_);
+        updateInfo_ = result;
+        if (!notice.empty()) updateNotice_ = notice;
+    }
+    updateBusy_ = false;
 }
 
 bool App::channelLoading(const std::string& id) {
@@ -206,6 +297,15 @@ void App::start() {
     images_.start();
     restThread_.start(&App::restMain, this);
     gatewayThread_.start(&App::gatewayMain, this, 384 * 1024);
+    {
+        bool check;
+        {
+            std::lock_guard<std::mutex> sl(setMu_);
+            check = settings_.checkUpdates;
+        }
+        if (check && cfg_.updateCheck) startUpdateCheck(true);
+        else dcu::logf("update check: off in the settings");
+    }
     if (!token.empty()) beginSession(token);
     else setConn(ui::ConnInfo::SignedOut, "");
 }
@@ -215,6 +315,7 @@ void App::stop() {
     stop_ = true;
     photoCancel_ = true;
     photoThread_.join();
+    updateThread_.join();
     gatewayThread_.join();
     restThread_.join();
     images_.stop(); // hands every texture back to the GPU hook, so call this before the display shuts down
@@ -279,7 +380,7 @@ void App::handleFatalClose(int code) {
 
 void App::gatewayLoop() {
     net::WsClient ws;
-    ws.setExtraHeaders("User-Agent: DiiscordU/0.1 (Nintendo Wii U)\r\n");
+    ws.setExtraHeaders("User-Agent: " + dcu::userAgent() + "\r\n");
     discord::GatewayCallbacks cb;
     cb.on_dispatch = [this](const std::string& ev, djson::View d) {
         if (ev == "READY") {
@@ -355,12 +456,12 @@ void App::gatewayLoop() {
             dcu::logf("alive: gateway thread, state %d", (int)gw.state());
             nextAlive = nettime::nowMs() + (++alives < 12 ? 5000 : 30000);
         }
-        if (qrWanted_ && qrKeyReady_ && !ra && (uint64_t)nettime::nowMs() >= raFinishedAt) {
+        if (qrWanted_ && qrKeyReady_ && !ra && !qrTicketBusy_ && (uint64_t)nettime::nowMs() >= raFinishedAt) {
             raWs.reset(new net::WsClient);
-            raWs->setExtraHeaders("Origin: https://discord.com\r\nUser-Agent: DiiscordU/0.1 (Nintendo Wii U)\r\n");
+            raWs->setExtraHeaders("Origin: https://discord.com\r\nUser-Agent: " + dcu::userAgent() + "\r\n");
             auth::RemoteAuth::Callbacks rcb;
             rcb.onLog = [](const std::string& s) { dcu::logf("%s", s.c_str()); };
-            rcb.onTicket = [this](const std::string& ticket) { post([this, ticket] { exchangeQrTicket(ticket); }); };
+            rcb.onTicket = [this](const std::string& ticket) { qrTicketBusy_ = true; post([this, ticket] { exchangeQrTicket(ticket); }); };
             ra.reset(new auth::RemoteAuth(*raWs, qrKey_, rcb));
             ra->start(cfg_.remoteAuthUrl);
         }
@@ -722,6 +823,7 @@ void App::logQrKeySelfTest() {
 }
 
 void App::exchangeQrTicket(const std::string& ticket) {
+    struct Done { std::atomic<bool>& f; ~Done() { f = false; } } done{qrTicketBusy_};   // a new QR session may start again once this is over
     loginBusy_ = true;
     djson::Json o = djson::Json::object();
     o["ticket"] = ticket;
@@ -1052,7 +1154,7 @@ void App::initVoice() {
     };
     h.makeTransport = [] {
         auto ws = std::make_unique<net::WsClient>();
-        ws->setExtraHeaders("User-Agent: DiiscordU/0.1 (Nintendo Wii U)\r\n");
+        ws->setExtraHeaders("User-Agent: " + dcu::userAgent() + "\r\n");
         return std::unique_ptr<net::ITransport>(std::move(ws));
     };
     h.makeUdp = [] { return std::unique_ptr<net::IUdp>(new net::UdpSocket()); };
@@ -1275,6 +1377,7 @@ ui::Prefs App::prefs() {
     p.plugins = settings_.plugins;
     p.allowPlaintextToken = settings_.allowPlaintextToken;
     p.markReadOnDiscord = settings_.markReadOnDiscord;
+    p.checkUpdates = settings_.checkUpdates;
     p.ledMessage = settings_.ledMessage;
     p.ledMessagePreset = settings_.ledMessagePreset;
     p.ledCall = settings_.ledCall;
@@ -1301,6 +1404,7 @@ void App::setPrefs(const ui::Prefs& p) {
         plaintextChanged = settings_.allowPlaintextToken != p.allowPlaintextToken;
         settings_.allowPlaintextToken = p.allowPlaintextToken;
         settings_.markReadOnDiscord = p.markReadOnDiscord;
+        settings_.checkUpdates = p.checkUpdates;
         settings_.ledMessage = p.ledMessage;
         settings_.ledMessagePreset = std::max(0, std::min(led::kPresetCount - 1, p.ledMessagePreset));
         settings_.ledHw.arg = std::max(0, std::min(1, p.ledHw.arg));
@@ -1604,7 +1708,7 @@ void App::initStream() {
     };
     h.makeTransport = [] {
         auto ws = std::make_unique<net::WsClient>();
-        ws->setExtraHeaders("User-Agent: DiiscordU/0.1 (Nintendo Wii U)\r\n");
+        ws->setExtraHeaders("User-Agent: " + dcu::userAgent() + "\r\n");
         return std::unique_ptr<net::ITransport>(std::move(ws));
     };
     h.makeUdp = [] { return std::unique_ptr<net::IUdp>(new net::UdpSocket()); };

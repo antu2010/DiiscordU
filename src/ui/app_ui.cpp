@@ -1,3 +1,4 @@
+#include "../util/version.h"
 #include "app_ui.h"
 #include "settings_model.h"
 
@@ -1515,6 +1516,7 @@ bool AppUi::toggleValue(int id) {
     case SID_BadNetwork: return p.badNetwork;
     case SID_PlaintextToken: return p.allowPlaintextToken;
     case SID_MarkReadDiscord: return p.markReadOnDiscord;
+    case SID_CheckUpdates: return p.checkUpdates;
     case SID_NotifyMessages: return p.notifyMessages;
     case SID_SoundNotification: return p.soundNotification;
     case SID_SoundRingtone: return p.soundRingtone;
@@ -1552,6 +1554,7 @@ void AppUi::flipToggle(int id) {
     case SID_BadNetwork: p.badNetwork = !p.badNetwork; break;
     case SID_PlaintextToken: p.allowPlaintextToken = !p.allowPlaintextToken; break;
     case SID_MarkReadDiscord: p.markReadOnDiscord = !p.markReadOnDiscord; break;
+    case SID_CheckUpdates: p.checkUpdates = !p.checkUpdates; break;
     case SID_NotifyMessages: p.notifyMessages = !p.notifyMessages; break;
     case SID_SoundNotification: p.soundNotification = !p.soundNotification; break;
     case SID_SoundRingtone: p.soundRingtone = !p.soundRingtone; break;
@@ -1616,6 +1619,37 @@ void AppUi::applySlider(int id, const std::string& user, float f) {
 std::vector<SettingsItem> AppUi::settingsItemsNow() {
     if (settingsPage_ == kPluginsPage) return pluginItems(host_.pluginRegistry());
     if (settingsPage_ == kLedPage) return ledPageItems();
+    if (settingsPage_ == kAdvancedPage) {
+        std::vector<SettingsItem> v = settingsItems(settingsPage_);
+        aboutLabel_ = std::string("DiiscordU ") + dcu::version();
+        aboutHint_ = std::string("Built ") + dcu::buildTime();
+        v.push_back({SI_Button, SID_About, aboutLabel_.c_str(), aboutHint_.c_str()});   // information only: A does nothing
+        const UpdateInfo u = host_.updateInfo();
+        switch (u.state) {
+        case UpdateInfo::Checking:
+            updateLabel_ = "Checking for updates...";
+            updateHint_ = "Asking github.com.";
+            break;
+        case UpdateInfo::UpToDate:
+            updateLabel_ = "Check for updates now";
+            updateHint_ = "You have the latest version.";
+            break;
+        case UpdateInfo::Available:
+            updateLabel_ = "Update available: " + u.latest;
+            updateHint_ = "Download it from github.com/antu2010/DiiscordU/releases and install it yourself. Press A to check again.";
+            break;
+        case UpdateInfo::Failed:
+            updateLabel_ = "Check for updates now";
+            updateHint_ = "Could not check: " + u.error;
+            break;
+        default:
+            updateLabel_ = "Check for updates now";
+            updateHint_ = "Looks at github.com for a newer release. Nothing is downloaded.";
+            break;
+        }
+        v.push_back({SI_Button, SID_CheckNow, updateLabel_.c_str(), updateHint_.c_str()});
+        return v;
+    }
     if (settingsPage_ != 0) return settingsItems(settingsPage_);
     acct_ = host_.accounts();
     acctLabels_.clear();
@@ -1654,6 +1688,7 @@ void AppUi::activateButton(int id) {
         }
         break;
     case SID_Reconnect: settingsOpen_ = false; host_.reconnect(); break;
+    case SID_CheckNow: host_.checkForUpdates(); break;
     case SID_TestDing: host_.testSound(false); break;
     case SID_TestRing: host_.testSound(true); break;
     case SID_LedMessagePreset: case SID_LedCallPreset: {
@@ -2039,6 +2074,10 @@ void AppUi::update(const input::State& in, float dt) {
     if (warnArm_ <= 0.0f) warnArmId_ = 0;
     const std::string err = host_.takeError();
     if (!err.empty()) { toast_ = err; toastLeft_ = 5.0f; }
+    else {
+        const std::string note = host_.takeUpdateNotice();
+        if (!note.empty()) { toast_ = note; toastLeft_ = 10.0f; infoToast_ = note; }
+    }
 
     const ConnInfo ci = host_.conn();
     bool ready;
@@ -2164,9 +2203,12 @@ void AppUi::drawToast() {
     const std::string t = D::fit(D::S, toast_, 900.0f);
     const float w = D::textSize(D::S, t).x + 64.0f;
     const float x0 = (W - w) * 0.5f, y0 = 556.0f;
-    D::roundRect(d, x0, y0, x0 + w, y0 + 52.0f, 26.0f, D::alpha(D::c().errorContainer, a));
-    D::icon(d, D::Icon::Alert, x0 + 28.0f, y0 + 26.0f, 22.0f, D::alpha(D::c().onErrorContainer, a));
-    D::text(d, D::S, x0 + 50.0f, y0 + 13.0f, D::alpha(D::c().onErrorContainer, a), t);
+    const bool info = !infoToast_.empty() && toast_ == infoToast_;
+    const ImU32 bg = info ? D::c().primaryContainer : D::c().errorContainer;
+    const ImU32 fg = info ? D::c().onPrimaryContainer : D::c().onErrorContainer;
+    D::roundRect(d, x0, y0, x0 + w, y0 + 52.0f, 26.0f, D::alpha(bg, a));
+    D::icon(d, info ? D::Icon::Refresh : D::Icon::Alert, x0 + 28.0f, y0 + 26.0f, 22.0f, D::alpha(fg, a));
+    D::text(d, D::S, x0 + 50.0f, y0 + 13.0f, D::alpha(fg, a), t);
 }
 
 // The message rows of the current MsgView. `interactive`: the GamePad's list (selection, touch hit boxes, the "newest" pill);
