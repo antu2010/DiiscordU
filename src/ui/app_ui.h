@@ -301,7 +301,7 @@ private:
     enum HitKind { HitNone = 0, HitRail, HitChannel, HitSettings, HitMic, HitDeaf, HitLeave, HitGoLive, HitMixer, HitTvMode, HitCall,
                    HitQuick, HitComposer, HitAttach, HitEmoji, HitSend, HitNoticeYes, HitNoticeNo, HitSettingsPage, HitToggle, HitSlider,
                    HitButton, HitMuteUser, HitClose, HitHome, HitBack, HitNoticeBody, HitWatch, HitWatchCard, HitWatchStream, HitCamera,
-                   HitMarkRead, HitJump, HitCallView, HitCallTile, HitCallBack, HitCallMode, HitAppRow, HitPreset, HitSegment, HitSwatch, HitPickDone, HitPickHex, HitPickReset, HitPickAuto, HitProfile, HitProfileRow, HitAttachBack, HitAttachRow, HitAttachShot, HitAttachSend,
+                   HitMarkRead, HitJump, HitNewest, HitCallView, HitCallTile, HitCallBack, HitCallMode, HitAppRow, HitPreset, HitSegment, HitSwatch, HitPickDone, HitPickHex, HitPickReset, HitPickAuto, HitProfile, HitProfileRow, HitAttachBack, HitAttachRow, HitAttachShot, HitAttachSend,
                    HitLedRow, HitLedToggle, HitLedAdj, HitLedAdd, HitLedDel, HitLedDone };
     struct Hit { float x0, y0, x1, y1; int kind; int a; std::string s; float sx0, sx1; };
     void hit(float x0, float y0, float x1, float y1, int kind, int a = 0, const std::string& s = std::string(), float sx0 = 0, float sx1 = 0) {
@@ -314,6 +314,7 @@ private:
     // sign-in
     void updateLogin(const input::State& in);
     void drawLogin(bool drc);
+    void drawRiskWarning();   // shown before the sign-in screen until X is pressed
     void drawQr(bool drc);
     // main
     void updateMain(const input::State& in, float dt);
@@ -470,6 +471,7 @@ private:
     Host& host_;
     // sign-in
     int loginSel_ = 0;
+    bool riskAccepted_ = false;   // not saved: every start that needs a sign-in shows the warning again
     QrInfo::Kind lastQrKind_ = QrInfo::Idle;
     auth::QrCode qrCode_;
     std::string qrCodeUrl_;

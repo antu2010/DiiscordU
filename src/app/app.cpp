@@ -496,7 +496,12 @@ void App::gatewayLoop() {
                 const bool gotTicket = ra->state() == auth::RemoteAuth::State::GotTicket;
                 ra.reset();
                 raWs.reset();
-                if (qrWanted_ && expired) {
+                if (qrWanted_ && expired && ++qrExpired_ >= 2) {
+                    // Nobody is scanning: stop asking Discord for codes until the user wants another one (A).
+                    dcu::logf("the second QR code expired, waiting for the user");
+                    setQr(ui::QrInfo::Failed, "The QR code expired. Press A for a new one.");
+                    qrWanted_ = false;
+                } else if (qrWanted_ && expired) {
                     dcu::logf("the QR code expired, making a fresh one");
                     raFinishedAt = (uint64_t)nettime::nowMs() + 300;
                 } else if (qrWanted_ && failed) {
@@ -782,6 +787,7 @@ void App::setQr(ui::QrInfo::Kind kind, const std::string& error) {
 
 void App::startQr() {
     cancel_ = false;
+    qrExpired_ = 0;
     setQr(ui::QrInfo::Preparing);
     qrWanted_ = true;
     if (qrKeyReady_) return;

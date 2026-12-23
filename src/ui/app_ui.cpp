@@ -173,6 +173,11 @@ void AppUi::updateLogin(const input::State& in) {
         if (in.trigger & pad::B) host_.cancelLogin();
         return;
     }
+    if (!riskAccepted_) {   // nothing but X gets past the warning (so mashing A cannot), B still goes back to a saved account
+        if (in.trigger & pad::X) riskAccepted_ = true;
+        else if ((in.trigger & pad::B) && !host_.accounts().empty()) host_.switchAccount(-1);
+        return;
+    }
     if (in.trigger & kUp) loginSel_ = std::max(0, loginSel_ - 1);
     if (in.trigger & kDown) loginSel_ = std::min(mfa ? 1 : 2, loginSel_ + 1);
     if (!(in.trigger & pad::A)) {
@@ -1131,7 +1136,25 @@ void AppUi::drawConnecting(bool drc) {
     (void)drc;
 }
 
+void AppUi::drawRiskWarning() {
+    ImDrawList* d = dl();
+    const float x = 190.0f, w = 900.0f;
+    D::icon(d, D::Icon::Alert, 640.0f, 90.0f, 72.0f, D::c().error);
+    D::textCentered(d, D::XL, 640.0f, 138.0f, D::c().error, "Your account can be banned");
+    D::wrapped(d, D::M, x, 220.0f, w, D::c().onSurface,
+               "DiiscordU is an unofficial client, which is against Discord's Terms of Service. "
+               "Some people who used it have had their account suspended or banned, in one case seconds after signing in.");
+    D::wrapped(d, D::M, x, 360.0f, w, D::c().onSurface,
+               "Do not use your main account, or any account you cannot afford to lose. "
+               "A throw-away account lowers the risk to your main one but may not remove it.");
+    D::wrapped(d, D::S, x, 500.0f, w, D::c().onSurfaceVariant, "You use DiiscordU entirely at your own risk.");
+    float hx = x;
+    hx += D::hintChip(d, hx, FOOTER_Y, "X", "I understand, continue");
+    if (!host_.accounts().empty()) D::hintChip(d, hx, FOOTER_Y, "B", "Back to my account");
+}
+
 void AppUi::drawLogin(bool drc) {
+    if (!riskAccepted_) { drawRiskWarning(); return; }
     ImDrawList* d = dl();
     const bool mfa = host_.loginNeedsMfa();
     const bool busy = host_.loginBusy();
@@ -1545,6 +1568,11 @@ void AppUi::flipToggle(int id) {
         host_.setPrefs(p);
         return;
     }
+    if (id == SID_ConsoleIcon && !host_.presenceEnabled() && !(warnArmId_ == id && warnArm_ > 0.0f)) {   // turning it on: ask again
+        warnArmId_ = id;
+        warnArm_ = 6.0f;
+        return;
+    }
     warnArmId_ = 0;
     switch (id) {
     case SID_ConsoleIcon: host_.setPresenceEnabled(!host_.presenceEnabled()); return;
@@ -1750,6 +1778,7 @@ void AppUi::onHit(const Hit& h) {
     case HitTvMode: cycleTvMode(); break;
     case HitMarkRead: markReadHere(); break;
     case HitJump: jumpToUnread(); break;
+    case HitNewest: scroll_ = 0.0f; jumpChannel_.clear(); selectedMsgId_.clear(); break;
     case HitCallView: openCallView(); break;
     case HitCallBack: if (callFocus_.empty()) closeCallView(); else focusTile(""); break;
     case HitCallTile: focusTile(h.s == callFocus_ ? std::string() : h.s); callSel_ = h.a; break;
@@ -2386,6 +2415,7 @@ void AppUi::drawMessageList(bool interactive) {
     if (interactive && sc > 60.0f) {   // a way back to the newest
         D::pill(d, midX - 130.0f, msgBottom - 52.0f, midX + 130.0f, msgBottom - 8.0f, D::c().secondaryContainer);
         D::textCentered(d, D::S, midX, msgBottom - 45.0f, D::c().onSecondaryContainer, "Scroll to newest");
+        hit(midX - 130.0f, msgBottom - 52.0f, midX + 130.0f, msgBottom - 8.0f, HitNewest);
     }
 }
 

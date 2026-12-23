@@ -502,9 +502,9 @@ int main() {
         const std::string dir = "/tmp/dcu_test_settings";
         system(("rm -rf " + dir + " && mkdir -p " + dir).c_str());
         app::Settings s;
-        CHECK(s.showPresence && s.recentEmoji.empty());
+        CHECK(!s.showPresence && s.recentEmoji.empty());
         CHECK(!app::loadSettings(dir + "/settings.json", s));                         // nothing saved yet: defaults stay
-        s.showPresence = false;
+        s.showPresence = true;
         s.console = "playstation";
         s.useEmoji("👍"); s.useEmoji("🔥"); s.useEmoji("👍");
         CHECK(s.recentEmoji.size() == 2 && s.recentEmoji[0] == "👍" && s.recentEmoji[1] == "🔥");   // most recent first, no repeats
@@ -513,12 +513,17 @@ int main() {
         CHECK(app::saveSettings(dir + "/settings.json", s));
         app::Settings back;
         CHECK(app::loadSettings(dir + "/settings.json", back));
-        CHECK(!back.showPresence && back.console == "playstation" && back.recentEmoji == s.recentEmoji);
+        CHECK(back.showPresence && back.console == "playstation" && back.recentEmoji == s.recentEmoji);
+        FILE* old = fopen((dir + "/settings.json").c_str(), "wb");             // the old default-on key is not honoured
+        fputs("{\"show_presence\":true}", old);
+        fclose(old);
+        app::Settings upgraded;
+        CHECK(app::loadSettings(dir + "/settings.json", upgraded) && !upgraded.showPresence);
         FILE* f = fopen((dir + "/settings.json").c_str(), "wb");
         fputs("{broken", f);
         fclose(f);
         app::Settings dflt;
-        CHECK(!app::loadSettings(dir + "/settings.json", dflt) && dflt.showPresence);   // damaged file: defaults, no crash
+        CHECK(!app::loadSettings(dir + "/settings.json", dflt) && !dflt.showPresence);   // damaged file: defaults, no crash
     }
     // ---- theme settings: saved, restored, and bad values are brought into range ----
     {

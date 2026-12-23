@@ -209,15 +209,15 @@ int main(int argc, char** argv) {
         }
         a.openChannel("9");
         CHECK(waitFor([&] { std::lock_guard<std::mutex> l(a.state().mutex()); const auto* m = a.state().messages("9"); return m && m->size() == 2; }));
-        {   // IDENTIFY says we are a console (the Xbox icon) and carries NO activity: no "Playing ..." line, just the icon
+        {   // IDENTIFY says we are DiiscordU on a Wii U by default and carries NO activity: no "Playing ..." line, just the icon
             const djson::Json st = serverStats(port);
             const djson::View ids = djson::View(st)["presence"]["identifies"];
             CHECK(ids.size() >= 1);   // (earlier sessions of this run are in the list too: the newest is ours)
             const djson::View first = ids.at(ids.size() - 1), props = first["properties"];
             CHECK(props.valid());
-            CHECK_STR(props.str("browser"), "Discord Embedded");
-            CHECK_STR(props.str("os"), "Xbox");
-            CHECK_STR(props.str("device"), "Xbox");
+            CHECK_STR(props.str("browser"), "DiiscordU");
+            CHECK_STR(props.str("os"), "Nintendo Wii U");
+            CHECK_STR(props.str("device"), "DiiscordU");
             const djson::View acts = first["presence"]["activities"];
             CHECK(acts.isArray() && acts.size() == 0);
         }
@@ -272,7 +272,8 @@ int main(int argc, char** argv) {
         nettime::sleepMs(300);
         { const djson::Json st = serverStats(port); CHECK_EQ(djson::View(st).integer("typing"), 1); }
         // the console icon: switching it off connects again WITHOUT the console identity, and survives a restart
-        CHECK(a.presenceEnabled());
+        CHECK(!a.presenceEnabled());             // off unless asked for
+        a.setPresenceEnabled(true);
         a.setPresenceEnabled(false);
         CHECK(waitFor([&] {
             const djson::Json st = serverStats(port);
@@ -327,6 +328,19 @@ int main(int argc, char** argv) {
             return m && m->size() == 2;
         }));
         CHECK(a.takeError().empty());
+        a.stop();
+    }
+    {   // nobody scans: after the second expired code it stops and waits for the user
+        auto c = configFor(port, dir + "_qrexpire");
+        c.remoteAuthUrl += "&mode=expire";
+        app::App a(c);
+        a.start();
+        a.startQr();
+        CHECK(waitFor([&] { return a.qr().kind == ui::QrInfo::Failed; }, 30000));
+        CHECK_STR(a.qr().error, "The QR code expired. Press A for a new one.");
+        a.startQr();                                  // A starts over
+        CHECK(waitFor([&] { return a.qr().kind == ui::QrInfo::Showing; }));
+        a.cancelQr();
         a.stop();
     }
     {   // cancelling a QR sign-in, then asking again reuses the saved key (no new generation)

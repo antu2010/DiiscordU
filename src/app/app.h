@@ -283,6 +283,7 @@ private:
     ui::QrInfo qr_;
     auth::RsaKey qrKey_;                 // written by the REST thread, then qrKeyReady_ is set; read by the gateway thread
     std::atomic<bool> qrWanted_{false};
+    std::atomic<int> qrExpired_{0};   // codes that ran out unscanned since the user last asked for one
     std::atomic<bool> qrKeyReady_{false};
     std::atomic<bool> qrTicketBusy_{false};   // a ticket is being exchanged for the token: no second QR session meanwhile
     std::atomic<bool> logging_{true};

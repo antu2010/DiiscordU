@@ -161,10 +161,11 @@ void AppUi::drawSettings() {
             hit(cx0, y0, cx1, y1, HitButton, it.id);
         } else {
             const bool warned = it.kind == SI_Toggle && it.id == warnArmId_ && warnArm_ > 0.0f;
-            if (warned) {   // a plugin with a warning: say what is wrong, and ask again
+            if (warned) {   // a plugin (or the console identity) with a warning: say what is wrong, and ask again
                 const plugins::Registry& reg = host_.pluginRegistry();
                 const size_t pi = (size_t)(it.id - SID_PluginBase);
-                const char* w = pi < reg.count() && reg.at(pi).warning() ? reg.at(pi).warning() : "Warning";
+                const char* w = it.id == SID_ConsoleIcon ? "This tells Discord you are on a console you are not using"
+                                : pi < reg.count() && reg.at(pi).warning() ? reg.at(pi).warning() : "Warning";
                 D::roundRect(d, cx0, y0, cx1, y1, 24.0f, D::c().errorContainer);
                 D::icon(d, D::Icon::Alert, cx0 + 38.0f, (y0 + y1) * 0.5f, 30.0f, D::c().onErrorContainer);
                 D::text(d, D::S, cx0 + 76.0f, y0 + 12.0f, D::c().onErrorContainer, D::fit(D::S, w, cx1 - cx0 - 200.0f), 0.0f, true);

@@ -12,7 +12,7 @@ namespace app {
 struct Settings {
     int statusMode = 0;                     // 0 online, 1 invisible, 2 do not disturb (discord::MyStatus)
     std::string statusText;                 // the custom status line ("" = none)
-    bool showPresence = true;               // the console icon next to your status (see discord/presence.h)
+    bool showPresence = false;              // opt-in: identify as an Xbox / PlayStation to show its icon (see discord/presence.h)
     std::string console = "xbox";           // which console icon: "xbox" or "playstation"
     // Notifications and sounds (Settings > Notifications).
     bool notifyMessages = true;             // a banner on the GamePad for DMs, mentions and replies

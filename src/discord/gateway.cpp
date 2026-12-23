@@ -122,8 +122,8 @@ void Gateway::send_identify() {
 
     djson::Json props = djson::Json::object();
     props["os"] = "Nintendo Wii U";
-    props["browser"] = "Wiicord";
-    props["device"] = "Wiicord";
+    props["browser"] = "DiiscordU";
+    props["device"] = "DiiscordU";
     d["properties"] = std::move(props);
 
     if (!cfg_.identify_extra_json.empty()) {

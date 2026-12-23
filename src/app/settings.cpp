@@ -97,7 +97,8 @@ bool loadSettings(const std::string& path, Settings& out) {
     djson::Json doc;
     if (!djson::parse(text, doc, djson::kMaxSmallPayload) || !doc.is_object()) return false;
     const djson::View j(doc);
-    if (j["show_presence"].valid()) out.showPresence = !j["show_presence"].isFalse();
+    // A new key on purpose: the old "show_presence" was on by default, so it is ignored and everybody starts as DiiscordU.
+    out.showPresence = j["console_identity"].isTrue();
     if (j["console"].isString())   // an old "presence_app_id" is ignored: there is no game any more
         out.console = discord::normalizeConsole(j.str("console", 64));
     auto boolOf = [&](const char* k, bool& dst) { if (j[k].isBool()) dst = j[k].isTrue(); };
@@ -148,7 +149,7 @@ bool loadSettings(const std::string& path, Settings& out) {
 bool saveSettings(const std::string& path, const Settings& s) {
     using djson::Json;
     Json j = Json::object();
-    j["show_presence"] = s.showPresence;
+    j["console_identity"] = s.showPresence;
     j["console"] = s.console;
     j["status_mode"] = s.statusMode;
     j["status_text"] = s.statusText;

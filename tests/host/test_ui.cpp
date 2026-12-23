@@ -408,6 +408,10 @@ int main(int argc, char** argv) {
         FakeHost h;
         h.ci.kind = ConnInfo::SignedOut;
         AppUi ui(h);
+        both(ui, h, "00_risk_warning");
+        ui.update(pressed(pad::A), 1 / 60.f);                    // A does not get past the warning
+        CHECK(!h.did("qr"));
+        ui.update(pressed(pad::X), 1 / 60.f);
         both(ui, h, "01_login");
         ui.update(pressed(pad::A), 1 / 60.f);                    // first entry: QR code
         CHECK(h.did("qr"));
@@ -512,6 +516,16 @@ int main(int argc, char** argv) {
         ui.update(pressed(pad::ZR), 1 / 60.f);
         CHECK(ui.messageScroll() == 0.0f);
 
+        // The "Scroll to newest" pill is a real button.
+        for (int i = 0; i < 4; i++) { ui.update(pressed(pad::ZL), 1 / 60.f); both(ui, h, "13d_scrolled_up"); }
+        CHECK(ui.messageScroll() > 60.0f);
+        {   // the pill sits at the bottom of the message list
+            const float x = (layout::D_MSG_X0 + layout::D_MSG_X1) * 0.5f, y = layout::D_MSG_Y1 - 30.0f;
+            ui.update(touch(x, y, true), 1 / 60.f);
+            ui.update(touch(x, y, false), 1 / 60.f);
+        }
+        CHECK(ui.messageScroll() == 0.0f);
+
         // Typing: X opens the keyboard and sends.
         h.promptAnswers = {"hello from the wii u"};
         ui.update(pressed(pad::X), 1 / 60.f);
@@ -535,6 +549,11 @@ int main(int argc, char** argv) {
         ui.update(pressed(pad::DOWN), 1 / 60.f);         // (Add account is the first row; no saved accounts in this fake)
         ui.update(pressed(pad::A), 1 / 60.f);            // console icon off
         CHECK(h.did("presence:off") && ui.settingsOpen());
+        ui.update(pressed(pad::A), 1 / 60.f);            // turning it on needs a second press
+        CHECK(!h.did("presence:on"));
+        both(ui, h, "14c_console_warning");
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(h.did("presence:on"));
         ui.update(pressed(pad::R), 1 / 60.f);
         CHECK_EQ(ui.settingsPage(), 1);
         both(ui, h, "14a_settings_appearance");

@@ -41,7 +41,7 @@ inline const char* settingsPageLabel(int page) {
 
 inline std::vector<SettingsItem> settingsItems(int page) {
     switch (page) {
-    case 0: return {{SI_Toggle, SID_ConsoleIcon, "Show the console icon on my profile", "Others see you are playing on a console. Reconnects to apply."},
+    case 0: return {{SI_Toggle, SID_ConsoleIcon, "Sign in as an Xbox to show a console icon", "Off: DiiscordU says it is DiiscordU on a Wii U. On may raise the risk of a ban. Reconnects."},
                     {SI_Toggle, SID_PlaintextToken, "Save my login as plain text if needed", "Normally the login is encrypted with this console's key. If that key cannot be read it is kept in memory only. Turn this on to store it unencrypted on the SD card instead."},
                     {SI_Button, SID_LogOut, "Log Out", "Signs this console out of Discord."}};
     case 1: return {};   // Appearance

@@ -1,6 +1,6 @@
 # DiiscordU - A Discord client for the Nintendo Wii U
 
-> **DiiscordU v1.0.2-beta** is out: get it from [Releases](https://github.com/antu2010/DiiscordU/releases/latest). It is still a beta, so expect bugs.
+> **DiiscordU v1.0.3-beta** is out: get it from [Releases](https://github.com/antu2010/DiiscordU/releases/latest). It is still a beta, so expect bugs.
 >
 > **Use a throw-away account.** Signing in with a user token / email is what third-party clients like this do, and it may go against Discord's Terms of Service. Accounts can get flagged. Do not use one you care about.
 >
@@ -13,9 +13,21 @@ DiiscordU has a desktop-style interface on the GamePad and a separate interface 
 The GamePad is the main interface: server rail, channel list, chat, voice panel and your own account panel. The TV can show the current chat, the call with everybody as cards, or a full-screen Go Live stream. It follows calls and streams automatically, but you can also switch views with **-** or the TV button in the chat header.
 
 
+## Warning: your account can be banned
+
+DiiscordU is an **unofficial client**, which is against [Discord's Terms of Service](https://discord.com/terms). **Some users have had their account suspended or banned after using it**, in one case seconds after signing in. Using it on a few accounts without trouble does not mean yours is safe.
+
+* **Do not use your main account**, or any account you cannot afford to lose.
+* A throw-away account lowers the risk to your main one but may not remove it.
+* If Discord says your account was compromised, look for its password reset email, and if that does not restore it, contact Discord Support.
+
+DiiscordU identifies itself to Discord as DiiscordU on a Wii U. **Settings → My Account** has an opt-in to sign in as an Xbox so that a console icon shows on your profile. It is off by default and may raise the risk of a ban.
+
+You use DiiscordU entirely at your own risk.
+
 ## Install
 
-1. Download `DiiscordU-1.0.2-beta.zip` from [Releases](https://github.com/antu2010/DiiscordU/releases/latest).
+1. Download `DiiscordU-1.0.3-beta.zip` from [Releases](https://github.com/antu2010/DiiscordU/releases/latest).
 2. Unzip it onto the root of your SD card. The app ends up at `sd:/wiiu/apps/DiiscordU/diiscordu.wuhb`.
 3. Start your console with Aroma and open DiiscordU from the Wii U Menu.
 
