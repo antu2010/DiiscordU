@@ -25,6 +25,24 @@ DiiscordU identifies itself to Discord as DiiscordU on a Wii U. **Settings → M
 
 You use DiiscordU entirely at your own risk.
 
+## AI Usage
+
+DiiscordU was developed with extensive assistance from free tier AI tools, mostly Claude, but also a bit of Gemini and ChatGPT.
+
+here's who made what
+- **Code:** most of the codebase was generated with AI assistance.
+- **Architecture and direction:** Project architecture, feature planning, design decisions and overall development direction were human-led.
+- **Integration and development:** AI-generated code was iterated over multiple months and tourughly tested to ensure mostly correct app bheaviour
+- **Testing:** Testing decisions, debugging, real-hardware validation and feature verification were human-directed, with AI assistance where useful(for example having it write tests for itself).
+- **Readme and documentation** readme and documentation were sketched out by me and rewritten by chatgpt to have better english, as my english is not the best:(
+I'm still learning programming, and AI tools made it possible for me to take an idea that would otherwise have been far beyond my current experience and turn it into a working Wii U application.
+
+AI was a development tool, not a replacement for project ownership. The vision, decisions, responsibility and direction behind DiiscordU remain mine.
+
+I'm sharing this because I believe transparency about AI-assisted development matters, and contributors and users deserve to know how the project was made.
+
+If you want to take this app and improve it please do, it would be a lot better for everyone who uses it
+
 ## Install
 
 1. Download `DiiscordU-1.0.3-beta.zip` from [Releases](https://github.com/antu2010/DiiscordU/releases/latest).
