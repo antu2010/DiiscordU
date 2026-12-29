@@ -1647,6 +1647,7 @@ void AppUi::applySlider(int id, const std::string& user, float f) {
 std::vector<SettingsItem> AppUi::settingsItemsNow() {
     if (settingsPage_ == kPluginsPage) return pluginItems(host_.pluginRegistry());
     if (settingsPage_ == kLedPage) return ledPageItems();
+    if (settingsPage_ == kVoicePluginPage) return voiceItems();
     if (settingsPage_ == kAdvancedPage) {
         std::vector<SettingsItem> v = settingsItems(settingsPage_);
         aboutLabel_ = std::string("DiiscordU ") + dcu::version();
@@ -1717,6 +1718,13 @@ void AppUi::activateButton(int id) {
         break;
     case SID_Reconnect: settingsOpen_ = false; host_.reconnect(); break;
     case SID_CheckNow: host_.checkForUpdates(); break;
+    case SID_VoicePlugin:
+        if (host_.voicePlugin().enabled) host_.voicePluginStart(VoiceAction::Disable);
+        else if (!host_.voicePlugin().installed) host_.voicePluginStart(VoiceAction::Enable);   // (says what is missing)
+        else voiceCard_ = VoiceCard::ConfirmEnable;
+        break;
+    case SID_AudioBridge: voiceCard_ = VoiceCard::ConfirmUpdate; break;
+    case SID_VoiceHelp: voiceCard_ = VoiceCard::Help; break;
     case SID_TestDing: host_.testSound(false); break;
     case SID_TestRing: host_.testSound(true); break;
     case SID_LedMessagePreset: case SID_LedCallPreset: {
@@ -1821,6 +1829,8 @@ void AppUi::onHit(const Hit& h) {
         break;
     case HitProfile: openProfile(); break;
     case HitProfileRow: activateProfileRow(h.a); break;
+    case HitVoiceYes: voiceCardAnswer(true); break;
+    case HitVoiceNo: voiceCardAnswer(false); break;
     case HitSettingsPage: settingsPage_ = h.a; settingsSel_ = 0; logoutArm_ = 0.0f; warnArmId_ = 0; break;
     case HitToggle: flipToggle(h.a); break;
     case HitLedRow: ledEdit(0, h.a, 0); break;
@@ -1985,6 +1995,42 @@ void AppUi::updateMixer(const input::State& in, float dt) {
     if (t & pad::A) host_.setUserMuted(u, !host_.userMuted(u));
 }
 
+std::vector<SettingsItem> AppUi::voiceItems() {
+    const VoicePluginView v = host_.voicePlugin();
+    const std::string restart = v.needsRestart ? " (restart the console)" : "";
+    voiceLabels_[0] = std::string("Voice calls in games: ") + (!v.installed ? "not installed" : v.enabled ? "On" : "Off") + restart;
+    voiceHints_[0] = "The DiiscordU Voice plugin. A: switch it (asks first).";
+    voiceLabels_[1] = "AudioBridge module: " + (!v.bridgePresent ? std::string("not installed") : v.bridgeTag.empty() ? std::string("installed") : v.bridgeTag);
+    voiceHints_[1] = "Experimental. A: download the latest version and replace it.";
+    voiceLabels_[2] = std::string("Other AudioBridge plugins: ") + (v.othersOn.empty() ? "all off" : "on");
+    voiceHints_[2] = v.othersOn.empty() ? "They have to be off while voice in games is on." : "On now: " + v.othersOn;
+    return {{SI_Button, SID_VoicePlugin, voiceLabels_[0].c_str(), voiceHints_[0].c_str()},
+            {SI_Button, SID_AudioBridge, voiceLabels_[1].c_str(), voiceHints_[1].c_str()},
+            {SI_Button, SID_VoiceOthers, voiceLabels_[2].c_str(), voiceHints_[2].c_str()},
+            {SI_Button, SID_VoiceHelp, "How it works", "What turning it on does, and what to watch out for."}};
+}
+
+void AppUi::voiceCardAnswer(bool yes) {
+    const VoiceCard card = voiceCard_;
+    voiceCard_ = VoiceCard::None;
+    if (card == VoiceCard::Busy) { host_.voicePluginCancel(); return; }
+    if (!yes || (card != VoiceCard::ConfirmEnable && card != VoiceCard::ConfirmUpdate)) return;
+    host_.voicePluginStart(card == VoiceCard::ConfirmEnable ? VoiceAction::Enable : VoiceAction::UpdateBridge);
+    if (host_.voicePluginBusy()) voiceCard_ = VoiceCard::Busy;
+}
+
+bool AppUi::updateVoiceCard(const input::State& in) {
+    if (voiceCard_ == VoiceCard::None || voiceCard_ == VoiceCard::Busy) {
+        VoiceMessage m;
+        if (host_.takeVoiceMessage(m)) { voiceMessage_ = m; voiceCard_ = VoiceCard::Result; return true; }   // (this press is not for it)
+        if (voiceCard_ == VoiceCard::Busy && !host_.voicePluginBusy()) voiceCard_ = VoiceCard::None;
+        if (voiceCard_ == VoiceCard::None) return false;
+    }
+    if (in.trigger & pad::A) { if (voiceCard_ != VoiceCard::Busy) voiceCardAnswer(true); }
+    else if (in.trigger & pad::B) voiceCardAnswer(false);
+    return true;
+}
+
 void AppUi::updateSettings(const input::State& in, float dt) {
     (void)dt;
     const uint32_t t = in.trigger;
@@ -2012,6 +2058,7 @@ void AppUi::updateSettings(const input::State& in, float dt) {
 void AppUi::updateMain(const input::State& in, float dt) {
     const uint32_t t = in.trigger;
     if (updateNotice(in, dt)) return;
+    if (updateVoiceCard(in)) { updateTouch(in, dt, false); return; }
 
     if (settingsOpen_) {
         if (colorOpen_) updateColorPicker(in, dt);
@@ -2219,6 +2266,7 @@ void AppUi::drawDrc() {
         if (profileOpen_) drawProfile();
         if (attachMode_ != AttachMode::None) drawAttach();
         if (settingsOpen_) drawSettings();
+        if (voiceCard_ != VoiceCard::None) drawVoiceCard();
         drawNotice();
         crumbs_ = false;
     }

@@ -59,6 +59,7 @@ add_executable(diiscordu
     src/main.cpp
     src/util/version.cpp
     src/util/update_check.cpp
+    src/util/voice_plugin.cpp
     src/ui/markdown.cpp
     src/ui/led_ui.cpp
     src/util/led_pattern.cpp

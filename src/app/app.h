@@ -160,6 +160,11 @@ public:
     void sendMessage(const std::string& channelId, const std::string& text, const std::string& replyToId) override;
     std::string takeError() override;
     ui::UpdateInfo updateInfo() override;
+    ui::VoicePluginView voicePlugin() override;
+    void voicePluginStart(ui::VoiceAction a) override;
+    bool voicePluginBusy() override { return voiceBusy_; }
+    void voicePluginCancel() override { voiceCancel_ = true; }
+    bool takeVoiceMessage(ui::VoiceMessage& out) override;
     void checkForUpdates() override;
     std::string takeUpdateNotice() override;
     bool prompt(const char16_t* hint, const std::string& initial, bool password, std::string& out) override;
@@ -205,6 +210,17 @@ private:
     util::Thread photoThread_;
     // the update check (GitHub's releases list; only tells the user, never downloads)
     util::Thread updateThread_;
+    // Settings > Voice in Games (util/voice_plugin.h)
+    static void voiceMain(void* self);
+    void voiceRun();
+    void voiceRefresh();                 // reads the SD card (and keeps the result for the UI)
+    void voiceStartupCheck();
+    util::Thread voiceThread_;
+    std::atomic<bool> voiceBusy_{false}, voiceCancel_{false};
+    ui::VoiceAction voiceAction_ = ui::VoiceAction::Disable;
+    ui::VoicePluginView voiceView_;      // uiMu_
+    ui::VoiceMessage voiceMessage_;      // uiMu_
+    bool voiceHasMessage_ = false;       // uiMu_
     std::atomic<bool> updateBusy_{false};
     bool updateAtStart_ = false;          // the running check is the automatic one (it may raise the one-time notice)
     ui::UpdateInfo updateInfo_;           // uiMu_

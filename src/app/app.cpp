@@ -1,5 +1,6 @@
 #include "../util/version.h"
 #include "../util/update_check.h"
+#include "../util/voice_plugin.h"
 #include "app.h"
 
 #include <set>
@@ -96,6 +97,100 @@ std::string App::takeError() {
     std::string e;
     e.swap(error_);
     return e;
+}
+
+// ------------------------------------------------------------------------------------------------ voice in games
+
+static dcu::voiceplugin::Paths voicePaths() {
+    return {"/vol/external01/wiiu/environments/aroma/plugins", "/vol/external01/wiiu/environments/aroma/modules",
+            "/vol/external01/wiiu/apps/DiiscordU"};
+}
+
+void App::voiceRefresh() {
+    const dcu::voiceplugin::State s = dcu::voiceplugin::read(voicePaths());
+    std::lock_guard<std::mutex> l(uiMu_);
+    voiceView_.installed = s.installed;
+    voiceView_.enabled = s.enabled;
+    voiceView_.bridgePresent = s.bridgePresent;
+    voiceView_.bridgeTag = s.bridgeTag;
+    voiceView_.othersOn = s.othersOn;
+}
+
+// Another AudioBridge plugin switched on since (by its own app) wins; an updated voice plugin is put in.
+void App::voiceStartupCheck() {
+    using dcu::voiceplugin::Startup;
+    const Startup s = dcu::voiceplugin::checkAtStartup(voicePaths().plugins);
+    voiceRefresh();
+    if (s == Startup::Nothing) return;
+    std::lock_guard<std::mutex> l(uiMu_);
+    voiceView_.needsRestart = true;
+    voiceMessage_.title = s == Startup::SwitchedOff ? "Voice in games turned off" : "Voice plugin updated";
+    voiceMessage_.text = s == Startup::SwitchedOff ? "Another AudioBridge plugin is switched on. Turn the console off and on."
+                                                   : "Turn the console off and on to use it.";
+    voiceMessage_.error = false;
+    voiceHasMessage_ = true;
+}
+
+ui::VoicePluginView App::voicePlugin() {
+    std::lock_guard<std::mutex> l(uiMu_);
+    return voiceView_;
+}
+
+bool App::takeVoiceMessage(ui::VoiceMessage& out) {
+    std::lock_guard<std::mutex> l(uiMu_);
+    if (!voiceHasMessage_) return false;
+    out = voiceMessage_;
+    voiceHasMessage_ = false;
+    return true;
+}
+
+void App::voicePluginStart(ui::VoiceAction a) {
+    if (voiceBusy_.exchange(true)) return;   // a cancelled download may still be stopping
+    voiceThread_.join();
+    voiceAction_ = a;
+    voiceCancel_ = false;
+    if (!voiceThread_.start(&App::voiceMain, this, 384 * 1024)) {
+        std::lock_guard<std::mutex> l(uiMu_);
+        voiceMessage_ = {"Nothing changed", "Could not start. Try again.", true};
+        voiceHasMessage_ = true;
+        voiceBusy_ = false;
+    }
+}
+
+void App::voiceMain(void* self) { static_cast<App*>(self)->voiceRun(); }
+
+void App::voiceRun() {
+    namespace vp = dcu::voiceplugin;
+    const vp::Fetch fetch = [this](const std::string& url, std::string& body, std::string& error) {
+        net::HttpRequest req;
+        req.url = url;
+        req.timeoutSeconds = 30;
+        req.maxBytes = 3u * 1024u * 1024u;
+        req.headers = {{"User-Agent", dcu::userAgent()}};
+        req.cancelled = [this] { return voiceCancel_.load() || stop_.load(); };
+        const net::HttpResponse r = net::httpRequest(req);
+        if (!r.ok || r.status != 200) {
+            error = !r.ok ? r.error : "GitHub answered HTTP " + std::to_string(r.status);
+            return false;
+        }
+        body = r.body;
+        return true;
+    };
+    const vp::Action action = voiceAction_ == ui::VoiceAction::Enable    ? vp::Action::Enable
+                              : voiceAction_ == ui::VoiceAction::Disable ? vp::Action::Disable
+                                                                         : vp::Action::UpdateBridge;
+    const vp::Message m = vp::run(action, voicePaths(), fetch, [this] { return voiceCancel_.load() || stop_.load(); });
+    dcu::logf("voice plugin: %s %s", m.title.c_str(), m.text.c_str());
+    voiceRefresh();
+    {
+        std::lock_guard<std::mutex> l(uiMu_);
+        if (m.changed) voiceView_.needsRestart = true;
+        if (!m.title.empty()) {
+            voiceMessage_ = {m.title, m.text, m.error};
+            voiceHasMessage_ = true;
+        }
+    }
+    voiceBusy_ = false;
 }
 
 // ------------------------------------------------------------------------------------------------ update check
@@ -295,6 +390,7 @@ void App::start() {
     images_.upload = imageUpload;
     images_.release = imageRelease;
     images_.start();
+    voiceStartupCheck();
     restThread_.start(&App::restMain, this);
     gatewayThread_.start(&App::gatewayMain, this, 384 * 1024);
     {
@@ -316,6 +412,7 @@ void App::stop() {
     photoCancel_ = true;
     photoThread_.join();
     updateThread_.join();
+    voiceThread_.join();
     gatewayThread_.join();
     restThread_.join();
     images_.stop(); // hands every texture back to the GPU hook, so call this before the display shuts down

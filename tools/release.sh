@@ -16,6 +16,12 @@ grep -qF "DCU_VERSION \"$ver\"" build/gen/buildinfo.h || { echo "the build does 
 sed -i -E "s/DiiscordU v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?\*\* is out/DiiscordU $tag** is out/; s/DiiscordU-[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?\.zip/DiiscordU-$ver.zip/g" README.md
 mkdir -p dist/wiiu/apps/DiiscordU
 cp build/diiscordu.wuhb dist/wiiu/apps/DiiscordU/
+# The voice plugin ships switched off (Settings > Voice in Games switches it on). AudioBridge is not shipped.
+plugin=${VOICE_WPS:-$(find "${VOICE_DIR:-$HOME/dev/AudioBridge}" -type f -name diiscordu_voice.wps ! -ipath '*backup*' -printf '%T@\t%p\n' 2>/dev/null | sort -rn | head -n1 | cut -f2- || true)}
+[ -n "$plugin" ] || { echo "diiscordu_voice.wps not found: build DiiscordU-Voice (or set VOICE_WPS)"; exit 1; }
+echo "voice plugin: $plugin"
+mkdir -p dist/wiiu/environments/aroma/plugins
+cp "$plugin" dist/wiiu/environments/aroma/plugins/diiscordu_voice.wps.disabled
 zip="DiiscordU-$ver.zip"
 rm -f "$zip"
 (cd dist && zip -qr "../$zip" wiiu)

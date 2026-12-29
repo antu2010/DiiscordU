@@ -111,6 +111,14 @@ struct AccountInfo { std::string name; bool current = false; };
 // Your own status as the profile fly-out shows it. status: 0 Online, 1 Invisible, 2 Do Not Disturb (discord::MyStatus).
 struct PresenceInfo { int status = 0; std::string text; };
 
+// Settings > Voice in Games: what is on the SD card, and what was done.
+struct VoicePluginView {
+    bool installed = false, enabled = false, bridgePresent = false, needsRestart = false;
+    std::string bridgeTag, othersOn;
+};
+struct VoiceMessage { std::string title, text; bool error = false; };
+enum class VoiceAction { Enable, Disable, UpdateBridge };
+
 class Host {
 public:
     virtual ~Host() {}
@@ -149,6 +157,11 @@ public:
     virtual PresenceInfo myPresence() { return PresenceInfo(); }
     virtual void setMyPresence(const PresenceInfo& /*p*/) {}
     virtual void reconnect() = 0;
+    virtual VoicePluginView voicePlugin() { return VoicePluginView(); }
+    virtual void voicePluginStart(VoiceAction /*a*/) {}                    // may run in the background
+    virtual bool voicePluginBusy() { return false; }
+    virtual void voicePluginCancel() {}
+    virtual bool takeVoiceMessage(VoiceMessage& /*out*/) { return false; } // the outcome, once
 
     virtual void openChannel(const std::string& channelId) = 0;   // loads its messages if they are not there yet
     virtual bool channelLoading(const std::string& channelId) = 0;
@@ -302,7 +315,7 @@ private:
                    HitQuick, HitComposer, HitAttach, HitEmoji, HitSend, HitNoticeYes, HitNoticeNo, HitSettingsPage, HitToggle, HitSlider,
                    HitButton, HitMuteUser, HitClose, HitHome, HitBack, HitNoticeBody, HitWatch, HitWatchCard, HitWatchStream, HitCamera,
                    HitMarkRead, HitJump, HitNewest, HitCallView, HitCallTile, HitCallBack, HitCallMode, HitAppRow, HitPreset, HitSegment, HitSwatch, HitPickDone, HitPickHex, HitPickReset, HitPickAuto, HitProfile, HitProfileRow, HitAttachBack, HitAttachRow, HitAttachShot, HitAttachSend,
-                   HitLedRow, HitLedToggle, HitLedAdj, HitLedAdd, HitLedDel, HitLedDone };
+                   HitLedRow, HitLedToggle, HitLedAdj, HitLedAdd, HitLedDel, HitLedDone, HitVoiceYes, HitVoiceNo };
     struct Hit { float x0, y0, x1, y1; int kind; int a; std::string s; float sx0, sx1; };
     void hit(float x0, float y0, float x1, float y1, int kind, int a = 0, const std::string& s = std::string(), float sx0 = 0, float sx1 = 0) {
         hits_.push_back({x0, y0, x1, y1, kind, a, s, sx0, sx1});
@@ -319,6 +332,15 @@ private:
     // main
     void updateMain(const input::State& in, float dt);
     void updateSettings(const input::State& in, float dt);
+    // the popup of Settings > Voice in Games
+    enum class VoiceCard { None, ConfirmEnable, ConfirmUpdate, Help, Busy, Result };
+    bool updateVoiceCard(const input::State& in);   // true while the card is up: it takes all input
+    void drawVoiceCard();
+    void voiceCardAnswer(bool yes);
+    std::vector<SettingsItem> voiceItems();
+    VoiceCard voiceCard_ = VoiceCard::None;
+    VoiceMessage voiceMessage_;
+    std::string voiceLabels_[3], voiceHints_[3];
     void updateMixer(const input::State& in, float dt);
     bool updateNotice(const input::State& in, float dt);   // true: the banner used up this frame's buttons / touch
     void applySlider(int id, const std::string& user, float fraction);

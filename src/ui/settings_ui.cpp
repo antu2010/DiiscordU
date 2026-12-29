@@ -55,9 +55,9 @@ void AppUi::drawSettings() {
 
     // left: the pages
     D::text(d, D::XS, 36.0f, 34.0f, D::c().onSurfaceVariant, "USER SETTINGS", 0.0f, true);
-    static const D::Icon icons[kSettingsPageCount] = {D::Icon::Person, D::Icon::Palette, D::Icon::Mic, D::Icon::Alert, D::Icon::Grid, D::Icon::Spotlight, D::Icon::Gear};
+    static const D::Icon icons[kSettingsPageCount] = {D::Icon::Person, D::Icon::Palette, D::Icon::Mic, D::Icon::Alert, D::Icon::Grid, D::Icon::Spotlight, D::Icon::Gear, D::Icon::Headset};
     for (int i = 0; i < kSettingsPageCount; i++) {
-        const float y0 = 72.0f + (float)i * 64.0f, y1 = y0 + 56.0f;
+        const float y0 = 72.0f + (float)i * 58.0f, y1 = y0 + 52.0f;
         const bool sel = i == settingsPage_;
         if (sel) D::roundRect(d, 18.0f, y0, sideW - 18.0f, y1, 20.0f, D::c().secondaryContainer);
         const ImU32 ink = sel ? D::c().onSecondaryContainer : D::c().onSurfaceVariant;
@@ -65,7 +65,7 @@ void AppUi::drawSettings() {
         D::text(d, D::S, 82.0f, textTop(D::S, (y0 + y1) * 0.5f), ink, settingsPageLabel(i), 0.0f, sel);
         hit(18.0f, y0, sideW - 18.0f, y1, HitSettingsPage, i);
     }
-    d->AddLine(ImVec2(36.0f, 72.0f + kSettingsPageCount * 64.0f + 10.0f), ImVec2(sideW - 36.0f, 72.0f + kSettingsPageCount * 64.0f + 10.0f), D::c().surfaceHighest, 2.0f);
+    d->AddLine(ImVec2(36.0f, 72.0f + kSettingsPageCount * 58.0f + 6.0f), ImVec2(sideW - 36.0f, 72.0f + kSettingsPageCount * 58.0f + 6.0f), D::c().surfaceHighest, 2.0f);
     {   // Log Out, red, at the bottom of the column like the desktop client
         const float y0 = H - 150.0f, y1 = y0 + 56.0f;
         const bool armed = logoutArm_ > 0.0f;
@@ -104,7 +104,7 @@ void AppUi::drawSettings() {
         float yy = settingsPage_ == 0 ? 112.0f + 190.0f : 112.0f;
         if (settingsSel_ <= 0) settingsScroll_ = 0.0f;
         for (size_t i = 0; i < items.size(); i++) {
-            const float h = items[i].kind == SI_Slider ? 104.0f : items[i].kind == SI_Button ? 62.0f : 80.0f;
+            const float h = items[i].kind == SI_Slider ? 104.0f : items[i].kind == SI_Button && settingsPage_ != kVoicePluginPage ? 62.0f : 80.0f;
             if ((int)i == settingsSel_) {
                 if (yy + h - settingsScroll_ > viewBot) settingsScroll_ = yy + h - viewBot;
                 if (yy - settingsScroll_ < viewTop) settingsScroll_ = std::max(0.0f, yy - viewTop);
@@ -138,7 +138,8 @@ void AppUi::drawSettings() {
     for (size_t i = 0; i < items.size(); i++) {
         const SettingsItem& it = items[i];
         const bool focus = (int)i == settingsSel_;
-        const float h = it.kind == SI_Slider ? 104.0f : it.kind == SI_Button ? 62.0f : 80.0f;
+        const bool hinted = it.kind == SI_Button && settingsPage_ == kVoicePluginPage;
+        const float h = it.kind == SI_Slider ? 104.0f : it.kind == SI_Button && !hinted ? 62.0f : 80.0f;
         const float y0 = y, y1 = y + h;
         if (y0 < viewTop - 1.0f || y1 > viewBot + 1.0f) { y = y1 + 14.0f; continue; }   // scrolled out
         D::roundRect(d, cx0, y0, cx1, y1, 24.0f, D::c().surfaceLow);
@@ -147,7 +148,8 @@ void AppUi::drawSettings() {
         if (it.kind == SI_Button) {
             const bool armed = it.id == SID_LogOut && logoutArm_ > 0.0f;
             const std::string label = armed ? "Press again to log out" : it.label;
-            D::text(d, D::S, cx0 + 28.0f, textTop(D::S, (y0 + y1) * 0.5f), danger ? D::c().error : D::c().primary, label, 0.0f, true);
+            D::text(d, D::S, cx0 + 28.0f, hinted ? y0 + 14.0f : textTop(D::S, (y0 + y1) * 0.5f), danger ? D::c().error : D::c().primary, D::fit(D::S, label, cx1 - cx0 - 60.0f), 0.0f, true);
+            if (hinted) D::text(d, D::XS, cx0 + 28.0f, y0 + 44.0f, D::c().onSurfaceVariant, D::fit(D::XS, it.hint, cx1 - cx0 - 60.0f));
             if (isAccountButton(it.id)) {
                 const size_t ai = (size_t)(it.id - SID_AccountBase);
                 const bool cur = ai < acct_.size() && acct_[ai].current;
@@ -197,6 +199,62 @@ void AppUi::drawSettings() {
     hx += D::hintChip(d, hx, H - 56.0f, "A", "Toggle / press");
     D::hintChip(d, hx, H - 56.0f, "B", "Close");
     if (ledEditOpen_) drawLedEditor();
+}
+
+// ---- the popup of Voice in Games ---------------------------------------------------------------------------------------------------
+
+void AppUi::drawVoiceCard() {
+    static const char* const kWarning =
+        "AudioBridge is still EXPERIMENTAL and might cause problems with other homebrew apps.";
+    std::string title, body;
+    const char* yes = "OK";
+    const char* no = nullptr;
+    switch (voiceCard_) {
+    case VoiceCard::ConfirmEnable:
+    case VoiceCard::Help:
+        title = voiceCard_ == VoiceCard::Help ? "Voice in games" : "Turn on voice in games?";
+        body = std::string("Turning it on switches OFF every other plugin that uses AudioBridge (Ufin Background Music, SD Background Music, "
+               "the AudioBridge tests): there is not enough plugin memory for both. They stay off if you turn this off again.\n\n"
+               "If the AudioBridge module is not on your SD card, DiiscordU downloads the latest one from GitHub.\n\n") + kWarning +
+               "\n\nChanges apply after you turn the console off and on.";
+        if (voiceCard_ == VoiceCard::ConfirmEnable) { yes = "Turn on"; no = "Cancel"; }
+        break;
+    case VoiceCard::ConfirmUpdate:
+        title = "Download AudioBridge?";
+        body = std::string("DiiscordU will download the latest AudioBridge module from GitHub and replace the one on your SD card.\n\n") + kWarning;
+        yes = "Download"; no = "Cancel";
+        break;
+    case VoiceCard::Busy:
+        title = "Working...";
+        body = "If AudioBridge is needed, it is being downloaded from GitHub.";
+        yes = nullptr; no = "Cancel";
+        break;
+    default:
+        title = voiceMessage_.title;
+        body = voiceMessage_.text;
+        break;
+    }
+    ImDrawList* d = dl();
+    d->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), D::c().scrim);
+    hit(0, 0, W, H, HitNone);
+    const float px0 = 240.0f, px1 = W - 240.0f, textW = px1 - px0 - 80.0f;
+    const float h = D::wrappedHeight(D::S, body, textW) + 200.0f;
+    const float py0 = std::max(20.0f, (H - h) * 0.5f), py1 = py0 + h;
+    D::roundRect(d, px0, py0, px1, py1, 38.0f, D::c().surfaceContainer);
+    D::text(d, D::L, px0 + 40.0f, py0 + 30.0f, voiceCard_ == VoiceCard::Result && voiceMessage_.error ? D::c().error : D::c().onSurface, title, 0.0f, true);
+    D::wrapped(d, D::S, px0 + 40.0f, py0 + 90.0f, textW, D::c().onSurfaceVariant, body);
+    float x1 = px1 - 36.0f;
+    const float by0 = py1 - 82.0f, by1 = py1 - 28.0f;
+    auto button = [&](const char* glyph, const char* label, int kind, bool filled) {
+        const std::string t = std::string(glyph) + "  " + label;
+        const float bw = D::textSize(D::S, t).x + 64.0f;
+        D::roundRect(d, x1 - bw, by0, x1, by1, 27.0f, filled ? D::c().primary : D::c().surfaceHighest);
+        D::textCentered(d, D::S, x1 - bw * 0.5f, textTop(D::S, (by0 + by1) * 0.5f), filled ? D::c().onPrimary : D::c().onSurface, t);
+        hit(x1 - bw, by0, x1, by1, kind);
+        x1 -= bw + 16.0f;
+    };
+    if (yes) button("A", yes, HitVoiceYes, true);
+    if (no) button("B", no, HitVoiceNo, false);
 }
 
 // ---- volume mixer --------------------------------------------------------------------------------------------------------------

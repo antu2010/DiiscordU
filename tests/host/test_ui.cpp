@@ -53,6 +53,20 @@ static SoftRender render(const std::function<void()>& draw, const char* name) {
 }
 
 struct FakeHost : Host {
+    VoicePluginView vp;
+    VoiceMessage vpMsg;
+    bool vpBusy = false, vpHasMsg = false;
+    VoicePluginView voicePlugin() override { return vp; }
+    void voicePluginStart(VoiceAction a) override {
+        log.push_back("voice:" + std::to_string((int)a));
+        vpBusy = a != VoiceAction::Disable;
+    }
+    bool voicePluginBusy() override { return vpBusy; }
+    void voicePluginCancel() override { log.push_back("voice:cancel"); vpBusy = false; }
+    bool takeVoiceMessage(VoiceMessage& out) override {
+        if (!vpHasMsg) return false;
+        out = vpMsg; vpHasMsg = false; return true;
+    }
     discord::State st;
     ConnInfo ci;
     std::string loginMsg;
@@ -541,6 +555,40 @@ int main(int argc, char** argv) {
             tap(layout::D_MSG_X0 + 120.0f, (layout::QUICK_Y0 + layout::QUICK_Y1) * 0.5f);   // "GGs!"
             CHECK(h.did("send:106:GGs!:"));
         }
+
+        // Settings > Voice in Games (the last page): turning it on asks first, B cancels, the download can be cancelled
+        ui.update(pressed(pad::PLUS), 1 / 60.f);
+        ui.update(pressed(pad::L), 1 / 60.f);
+        CHECK_EQ(ui.settingsPage(), 7);
+        h.vp.installed = true;
+        h.vp.othersOn = "Ufin Background Music";
+        both(ui, h, "14v_settings_voice_games");
+        ui.update(pressed(pad::A), 1 / 60.f);            // the popup, nothing started
+        CHECK(!h.did("voice:0"));
+        both(ui, h, "14w_voice_confirm");
+        ui.update(pressed(pad::B), 1 / 60.f);
+        CHECK(!h.did("voice:0") && ui.settingsOpen());
+        ui.update(pressed(pad::A), 1 / 60.f);
+        ui.update(pressed(pad::A), 1 / 60.f);            // confirmed
+        CHECK(h.did("voice:0"));
+        both(ui, h, "14x_voice_busy");
+        h.vpBusy = false;
+        h.vpMsg = {"Voice in games on", "AudioBridge v1.0.0 is installed.\nTurned off: Ufin Background Music.\nTurn the console off and on to start it.", false};
+        h.vpHasMsg = true;
+        ui.update(pressed(0), 1 / 60.f);
+        both(ui, h, "14y_voice_result");
+        ui.update(pressed(pad::B), 1 / 60.f);            // closes the result only
+        CHECK(ui.settingsOpen());
+        ui.update(pressed(pad::DOWN), 1 / 60.f);
+        ui.update(pressed(pad::A), 1 / 60.f);
+        ui.update(pressed(pad::A), 1 / 60.f);
+        CHECK(h.did("voice:2"));
+        ui.update(pressed(pad::B), 1 / 60.f);
+        CHECK(h.did("voice:cancel"));
+        ui.update(pressed(pad::R), 1 / 60.f);
+        CHECK_EQ(ui.settingsPage(), 0);
+        ui.update(pressed(pad::B), 1 / 60.f);
+        CHECK(!ui.settingsOpen());
 
         // Settings: + opens them, pages with L / R, the first item of My Account is the console icon
         ui.update(pressed(pad::PLUS), 1 / 60.f);
@@ -1058,7 +1106,7 @@ int main(int argc, char** argv) {
         };
         tap(42, 674);                                                                   // the gear at the bottom of the rail
         CHECK(ui.settingsOpen());
-        tap(150, 72 + 3 * 64 + 28);                                                     // Notifications
+        tap(150, 72 + 3 * 58 + 26);                                                     // Notifications
         CHECK_EQ(ui.settingsPage(), 3);
         h.log.clear();
         tap(1100, 152);                                                                 // the first switch
@@ -1071,7 +1119,7 @@ int main(int argc, char** argv) {
         CHECK(!ui.settingsOpen());
         tap(340, 685);                                                            // the gear in my panel
         CHECK(ui.settingsOpen());
-        tap(150, 72 + 4 * 64 + 28);                                                     // Plugins: every one starts off, A switches one on
+        tap(150, 72 + 4 * 58 + 26);                                                     // Plugins: every one starts off, A switches one on
         CHECK_EQ(ui.settingsPage(), 4);
         using plugins::Registry;
         CHECK(!Registry::isOn(h.pf.plugins, "silent_typing") && !Registry::isOn(h.pf.plugins, "message_logger"));
@@ -1100,7 +1148,7 @@ int main(int argc, char** argv) {
         ui.update(pressed(pad::UP), 1 / 60.f);
         ui.update(pressed(pad::A), 1 / 60.f);
         CHECK(!Registry::isOn(h.pf.plugins, "fake_emoji"));
-        tap(150, 72 + 6 * 64 + 28);                                                     // Advanced
+        tap(150, 72 + 6 * 58 + 26);                                                     // Advanced
         CHECK_EQ(ui.settingsPage(), 6);
         tap(150, 598);                                                             // Log Out, twice
         CHECK(!h.did("logout"));
@@ -1154,7 +1202,7 @@ int main(int argc, char** argv) {
             ui.update(touch(x, y, false), 1 / 60.f);
         };
         tap(42, 674);
-        tap(150, 72 + 6 * 64 + 28);                      // Advanced
+        tap(150, 72 + 6 * 58 + 26);                      // Advanced
         CHECK_EQ(ui.settingsPage(), 6);
         both(ui, h, "68_about");
         const std::vector<SettingsItem> items = ui.settingsItemsForTest();
@@ -1178,7 +1226,7 @@ int main(int argc, char** argv) {
             ui.update(touch(x, y, false), 1 / 60.f);
         };
         tap(42, 674);
-        tap(150, 72 + 6 * 64 + 28);                      // Advanced
+        tap(150, 72 + 6 * 58 + 26);                      // Advanced
         CHECK_EQ(ui.settingsPage(), 6);
         auto row = [&] { return ui.settingsItemsForTest().back(); };
         CHECK_EQ(row().id, (int)SID_CheckNow);
@@ -1220,7 +1268,7 @@ int main(int argc, char** argv) {
             ui.update(touch(x, y, false), 1 / 60.f);
         };
         tap(42, 674);
-        tap(150, 72 + 5 * 64 + 28);                                                     // Home LED
+        tap(150, 72 + 5 * 58 + 26);                                                     // Home LED
         CHECK_EQ(ui.settingsPage(), 5);
         both(ui, h, "66_led_page");
         CHECK(h.pf.ledMessage && h.pf.ledCall);

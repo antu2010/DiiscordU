@@ -1,6 +1,6 @@
 # DiiscordU - A Discord client for the Nintendo Wii U
 
-> **DiiscordU v1.0.3-beta** is out: get it from [Releases](https://github.com/antu2010/DiiscordU/releases/latest). It is still a beta, so expect bugs.
+> **DiiscordU v1.1.0-beta** is out: get it from [Releases](https://github.com/antu2010/DiiscordU/releases/latest). It is still a beta, so expect bugs.
 >
 > **Use a throw-away account.** Signing in with a user token / email is what third-party clients like this do, and it may go against Discord's Terms of Service. Accounts can get flagged. Do not use one you care about.
 >
@@ -8,7 +8,7 @@
 
 A Discord client for the Nintendo Wii U, because why not XD.
 
-DiiscordU has a desktop-style interface on the GamePad and a separate interface on the TV. You can browse servers, DMs and group chats, send messages and pictures, join calls, watch other people's cameras and Go Live streams, and even send the GamePad camera in a call.
+DiiscordU has a desktop-style interface on the GamePad and a separate interface on the TV. You can browse servers, DMs and group chats, send messages and pictures, join calls, watch other people's cameras and Go Live streams, and even send the GamePad camera in a call. It can also turn on [voice calls while you play a game](#voice-in-games).
 
 The GamePad is the main interface: server rail, channel list, chat, voice panel and your own account panel. The TV can show the current chat, the call with everybody as cards, or a full-screen Go Live stream. It follows calls and streams automatically, but you can also switch views with **-** or the TV button in the chat header.
 
@@ -45,16 +45,31 @@ If you want to take this app and improve it please do, it would be a lot better 
 
 ## Install
 
-1. Download `DiiscordU-1.0.3-beta.zip` from [Releases](https://github.com/antu2010/DiiscordU/releases/latest).
-2. Unzip it onto the root of your SD card. The app ends up at `sd:/wiiu/apps/DiiscordU/diiscordu.wuhb`.
+1. Download `DiiscordU-1.1.0-beta.zip` from [Releases](https://github.com/antu2010/DiiscordU/releases/latest).
+2. Unzip it onto the root of your SD card. The app ends up at `sd:/wiiu/apps/DiiscordU/diiscordu.wuhb`, and the [voice plugin](#voice-in-games), switched off, at `sd:/wiiu/environments/aroma/plugins/diiscordu_voice.wps.disabled`.
 3. Start your console with Aroma and open DiiscordU from the Wii U Menu.
 
-DiiscordU asks GitHub once per start whether a newer release exists. It only tells you, it never downloads or installs anything. You can turn this off in **Settings → Advanced**.
+DiiscordU asks GitHub once per start whether a newer release exists. It only tells you, it never downloads or installs app updates. You can turn this off in **Settings → Advanced**. The one thing DiiscordU does download is the AudioBridge module, and only from **Settings → Voice in Games** (see below).
+
+## Voice in games
+
+[DiiscordU Voice](https://github.com/antu2010/DiiscordU-Voice) is an Aroma plugin for voice calls and message notifications while you play. It is included in the release ZIP **switched off**.
+
+1. Sign in to DiiscordU once (the plugin uses the same account).
+2. Open **Settings → Voice in Games → Voice calls in games**, read the warning and confirm.
+3. Turn the console off and on. Aroma only reads plugins at start-up.
+4. In a game, open the Aroma plugin menu (L + D-pad down + Minus) → **DiiscordU Voice**.
+
+* **AudioBridge:** the plugin plays and records through the [AudioBridge](https://github.com/antu2010/WiiU-AudioBridge) module, which is not in the ZIP. If it is not on your SD card, DiiscordU downloads the latest release from GitHub. The same page can download the latest version again. **AudioBridge is still experimental and might cause problems with other homebrew apps.**
+* **Other plugins:** there is not enough plugin memory to run it beside another AudioBridge plugin, so turning it on switches off [Ufin Background Music](https://github.com/antu2010/Ufin-BGM), SD Background Music and the AudioBridge tests. Turning voice off does not switch them back on. If one of them is found switched on when DiiscordU starts, the voice plugin is switched off instead.
+* **Popups** also need `NotificationModule.wms`.
+
+The account warning above applies to the voice plugin too.
 
 ## Companion projects
 
 * **[DiiscordU-Voice](https://github.com/antu2010/DiiscordU-Voice)**: an Aroma plugin for voice calls and message notifications while you play.
-* **[AudioBridge](https://github.com/antu2010/WiiU-AudioBridge)**: the audio module the plugin needs.
+* **[AudioBridge](https://github.com/antu2010/WiiU-AudioBridge)**: the audio module the plugin needs (experimental).
 
 ## Current status
 
@@ -266,6 +281,15 @@ DiiscordU keeps normal app data and authentication data in separate folders.
 | `cjk` | Empty file that enables the console's optional Chinese/Korean fonts |
 | `ringtone.wav` / `ringtone.mp3` | Optional incoming-call ringtone (up to 20 seconds) |
 | `notification.wav` / `notification.mp3` | Optional notification sound (up to 8 seconds) |
+
+### Voice in games — `sd:/wiiu/environments/aroma/`
+
+| File | What it does |
+|---|---|
+| `plugins/diiscordu_voice.wps.disabled` | The voice plugin, switched off. It is named `diiscordu_voice.wps` while on |
+| `modules/homebrew_audiobridge.wms` | AudioBridge, downloaded by DiiscordU when needed |
+
+DiiscordU keeps the previous module as `audiobridge.wms.bak` and the downloaded version number as `audiobridge.version` in the app folder.
 
 ### Authentication — `sd:/diiscordu/`
 

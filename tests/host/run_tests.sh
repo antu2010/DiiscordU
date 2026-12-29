@@ -119,7 +119,7 @@ run_dave test_voice_client "$HERE/test_voice_client.cpp" "$SRC/voice/video.cpp" 
 run_dave test_dave_video "$HERE/test_dave_video.cpp" "$SRC/voice/video.cpp" "$SRC/util/log.cpp"
 run test_voice      "$HERE/test_voice.cpp" "$SRC/voice/rate_converter.cpp" "$SRC/voice/rtp.cpp" "$SRC/voice/voice_proto.cpp"
 run test_emoji      "$HERE/test_emoji.cpp" "$SRC/discord/cdn.cpp" "$SRC/discord/presence.cpp"
-LOGIC_SRC="$SRC/util/version.cpp $SRC/util/update_check.cpp $SRC/ui/markdown.cpp $SRC/util/led_pattern.cpp $SRC/app/home_led.cpp $SRC/plugins/plugins.cpp $SRC/plugins/registry.cpp $SRC/plugins/builtin.cpp $SRC/app/settings.cpp $SRC/util/photo.cpp $SRC/util/shots.cpp $SRC/util/image_decode.cpp $SRC/app/image_cache.cpp $SRC/discord/gateway.cpp $(ls "$SRC"/discord/*.cpp "$SRC"/auth/*.cpp 2>/dev/null | grep -v gateway.cpp | tr '\n' ' ')"
+LOGIC_SRC="$SRC/util/version.cpp $SRC/util/update_check.cpp $SRC/util/voice_plugin.cpp $SRC/ui/markdown.cpp $SRC/util/led_pattern.cpp $SRC/app/home_led.cpp $SRC/plugins/plugins.cpp $SRC/plugins/registry.cpp $SRC/plugins/builtin.cpp $SRC/app/settings.cpp $SRC/util/photo.cpp $SRC/util/shots.cpp $SRC/util/image_decode.cpp $SRC/app/image_cache.cpp $SRC/discord/gateway.cpp $(ls "$SRC"/discord/*.cpp "$SRC"/auth/*.cpp 2>/dev/null | grep -v gateway.cpp | tr '\n' ' ')"
 NET_SRC="$SRC/util/log.cpp $SRC/net/http.cpp $SRC/net/ws_client.cpp $SRC/net/ws_frame.cpp $SRC/net/secure_conn.cpp $SRC/net/tcp.cpp $SRC/net/resolver.cpp $SRC/net/tls_conn.cpp $SRC/net/tls_roots.cpp $SRC/net/dns_client.cpp"
 for name in test_markdown test_update test_led test_plugins test_model test_auth test_json_safe test_token_storage test_rate_limit; do
     [ -f "$HERE/$name.cpp" ] || continue
@@ -178,6 +178,9 @@ else
 fi
 
 # The screens, rendered through Dear ImGui and a software rasteriser. DCU_UI_PREVIEW=<dir> also writes PPM images.
+# Settings > Voice in Games: plugin renames and the AudioBridge download, on a temporary folder
+run test_voice_plugin "$HERE/test_voice_plugin.cpp" "$SRC/util/voice_plugin.cpp"
+
 if [ -f "$HERE/test_ui.cpp" ] && want test_ui; then
     echo "== test_ui"
     IMGUI="$SRC/vendor/imgui"

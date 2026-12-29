@@ -21,6 +21,7 @@ enum SettingsId {
     SID_About = 51, SID_CheckUpdates = 52, SID_CheckNow = 53,
     SID_PluginBase = 400,                                       // Plugins: one toggle per registered plugin (SID_PluginBase + index)
     SID_SdLog = 30, SID_Reconnect = 31,
+    SID_VoicePlugin = 60, SID_AudioBridge = 61, SID_VoiceOthers = 62, SID_VoiceHelp = 63,   // Voice in Games
     SID_PickH = 200, SID_PickS = 201, SID_PickV = 202,          // the colour picker's sliders
     SID_BgOpacity = 210, SID_PanelOpacity = 211,                // Appearance
     SID_AddAccount = 299, SID_AccountBase = 300,                // My Account: one button per saved account (SID_AccountBase + index), then Add
@@ -29,13 +30,14 @@ enum SettingsId {
 
 struct SettingsItem { SettingsItemKind kind; int id; const char* label; const char* hint; };
 
-static const int kSettingsPageCount = 7;
+static const int kSettingsPageCount = 8;
 static const int kPluginsPage = 4;      // generated from the plugin registry
 static const int kAdvancedPage = 6;    // + an "about" row added by AppUi::settingsItemsNow (version and build time)
+static const int kVoicePluginPage = 7; // built by AppUi::settingsItemsNow (it shows what is on the SD card)
 static const int kLedPage = 5;         // Home LED: built by AppUi::settingsItemsNow (the labels show the chosen animations)
 static const int kAppearancePage = 1;   // drawn by theme_ui.cpp, not from settingsItems()
 inline const char* settingsPageLabel(int page) {
-    static const char* labels[kSettingsPageCount] = {"My Account", "Appearance", "Voice & Video", "Notifications", "Plugins", "Home LED", "Advanced"};
+    static const char* labels[kSettingsPageCount] = {"My Account", "Appearance", "Voice & Video", "Notifications", "Plugins", "Home LED", "Advanced", "Voice in Games"};
     return labels[page < 0 ? 0 : page >= kSettingsPageCount ? kSettingsPageCount - 1 : page];
 }
 
